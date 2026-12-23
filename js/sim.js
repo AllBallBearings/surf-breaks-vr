@@ -1,0 +1,168 @@
+// Wave field + surfer physics. No rendering code here, so it also runs headless in Node (tools/test-ride.mjs).
+import { BREAKS, SECTIONS } from './breaks.js';
+export const NC = 192, NP = 96, XM = 6, WB = 3, G = 9.81, NW = 3;
+const SHB = Math.sinh(WB);
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const mix = (a, b, t) => a + (b - a) * t;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const nrm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const h2f = h => { const s = h & 0x8000 ? -1 : 1, e = h >> 10 & 31, m = h & 1023; return e ? s * 2 ** (e - 15) * (1 + m / 1024) : s * 2 ** -14 * (m / 1024); };
+
+let T = null; export const setTable = buf => { const u = new Uint16Array(buf); T = new Float32Array(u.length); for (let i = 0; i < u.length; i++) T[i] = h2f(u[i]); };
+const row = new Float32Array(12);
+function table(xi, p, hollow) { // bilinear in (label, phase), blended between hollow and rolling families
+  const s = (Math.asinh(xi / XM * SHB) / WB + 1) * .5 * (NC - 1), r = clamp(p, 0, 1) * (NP - 1);
+  const c0 = clamp(Math.floor(s), 0, NC - 2), r0 = clamp(Math.floor(r), 0, NP - 2), a = s - c0, b = r - r0;
+  for (let k = 0; k < 12; k++) {
+    let v = 0;
+    for (let f = 0; f < 2; f++) { const w = f ? 1 - hollow : hollow; if (w <= 0) continue; const o = ((f * NP + r0) * NC + c0) * 12 + k, n = NC * 12; v += w * ((T[o] * (1 - a) + T[o + 12] * a) * (1 - b) + (T[o + n] * (1 - a) + T[o + n + 12] * a) * b); }
+    row[k] = v;
+  }
+  return row;
+}
+export const P0 = q => q > 0 ? .45 * Math.exp(-q / 3) : .45 + .55 * (1 - Math.exp(q / 3.667));
+// long, low background chop, identical in the shader
+export const CHOP = [[.10, .055, .035, .75], [.07, -.03, .11, 1.05], [.045, .19, .12, 1.5], [.03, .16, -.27, 1.8]];
+
+export class Waves {
+  constructor(key, size, dirPref) {
+    const b = this.b = BREAKS[key]; this.H = b.sizes[size]; this.t = 0;
+    this.dir = dirPref === 'left' ? -1 : dirPref === 'right' ? 1 : b.dir; this.both = dirPref === 'natural' && b.both;
+    this.c = Math.sqrt(G * 1.75 * this.H) * .98; this.zEnd = 150; this.list = []; this.spacing = Math.max(135, this.H * 13.5);
+    for (let i = 0; i < NW; i++) this.list.push(this.make(-150 - i * this.spacing, i));
+    this.n = NW;
+  }
+  make(x, i) {
+    const b = this.b, H = this.H * (.92 + .16 * Math.random());
+    return { x, H, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .3, fade: 0, hollow: b.hollow, seed: Math.random() * 40, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.8, locked: false, id: i, zEnd: this.zEnd, spit: 99 };
+  }
+  step(dt, sx, sz, ready) {
+    this.t += dt; let minx = 0;
+    for (const w of this.list) {
+      w.x += this.c * dt; w.S = .3 + .7 * ss(-95, -8, w.x); w.fade = ss(-620, -380, w.x) * (1 - .97 * ss(190, 300, w.x)); w.spit += dt;
+      if (!w.locked) { // the reef decides where it breaks; until it stands up, that spot tracks the lineup
+        const ta = (sx - (w.x + .72 * w.H)) / this.c; w.zt += ((ready ? .85 : 2.1) - w.zt) * Math.min(1, dt * 2.5);
+        w.zb = sz - w.dir * (w.zt * w.H + w.vp * Math.max(0, ta)); if (ta < .02) w.locked = true;
+      } else w.zb += w.dir * w.vp * dt;
+      minx = Math.min(minx, w.x);
+    }
+    for (const w of this.list) if (w.x > 300) { this.n++; const lull = this.n % 3 === 0 ? this.spacing * .8 : 0; Object.assign(w, this.make(Math.min(minx - this.spacing, -560) - lull, this.n)); minx = w.x; }
+  }
+  nearest(x) { let b = this.list[0], d = 1e9; for (const w of this.list) { const q = Math.abs(x - w.x); if (q < d) { d = q; b = w; } } return b; }
+  wob(w, z) { return 1.1 * Math.sin(z * .045 + w.seed) + .5 * Math.sin(z * .11 + w.seed * 2); }
+  phase(w, z) { return P0((z - w.zb) * w.dir / w.H) * w.S * (1 - .62 * ss(-15, 40, z * w.dir - w.zEnd)); }
+  hs(w, z) { return w.fade * (1 - .5 * ss(-15, 60, z * w.dir - w.zEnd)) * (1 + .05 * Math.sin(z * .05 + w.seed)); }
+  // surface point for a water label (X,z)
+  at(X, z, w = this.nearest(X)) {
+    const H = w.H, e = .25, wob = this.wob(w, z), xi = (X - w.x - wob) / H;
+    let P = [X, 0, z], TX = [1, 0, 0], TZ = [0, 0, 1], p = 0, inside = Math.abs(xi) < XM, foam = 0, ao = 1, hs = 0, thick = 2;
+    if (inside) {
+      p = this.phase(w, z); hs = this.hs(w, z); const pz = (this.phase(w, z + e) - this.phase(w, z - e)) / (2 * e), hz = (this.hs(w, z + e) - this.hs(w, z - e)) / (2 * e), xz = -(this.wob(w, z + e) - this.wob(w, z - e)) / (2 * e) / H;
+      const r = table(xi, p, w.hollow); P[0] += H * hs * r[0]; P[1] += H * hs * r[1]; TX = [1 + hs * r[4], hs * r[5], 0];
+      TZ[0] = H * (hz * r[0] + hs * (r[6] * pz + r[4] * xz)); TZ[1] = H * (hz * r[1] + hs * (r[7] * pz + r[5] * xz)); ao = r[8]; foam = r[9]; thick = r[3];
+    }
+    for (const [a, kx, kz, om] of CHOP) { const f = kx * X + kz * z - om * this.t; P[1] += a * Math.sin(f); const d = a * Math.cos(f); TX[1] += d * kx; TZ[1] += d * kz; }
+    return { P, TX, TZ, N: nrm(cross(TZ, TX)), p, xi, w, foam, ao, thick, hs };
+  }
+  // is a world point under water / inside the lip? (even-odd test against the cross-section at that z)
+  inside(x, y, z) {
+    const w = this.nearest(x), R = 1.75 * w.H; if (Math.abs(x - w.x) > 5.5 * w.H) return y < this.at(x, z, w).P[1];
+    let c = false, a = null; const n = 54;
+    for (let i = 0; i <= n; i++) { const u = i / n * 2 - 1, X = w.x + this.wob(w, z) + (u * .35 + u * u * u * .65) * R * (Math.abs(x - w.x) > 1.3 * w.H ? 3.2 : 1); const q = this.at(X, z, w).P; if (a && (a[0] > x) !== (q[0] > x)) { const yy = a[1] + (q[1] - a[1]) * (x - a[0]) / (q[0] - a[0]); if (yy > y) c = !c; } a = q; }
+    return c;
+  }
+}
+
+const rot = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), x = cross(k, v), d = dot(k, v) * (1 - c); return [v[0] * c + x[0] * s + k[0] * d, v[1] * c + x[1] * s + k[1] * d, v[2] * c + x[2] * s + k[2] * d]; };
+export class Surfer {
+  constructor(waves, assist) { this.W = waves; this.assist = [.95, .65, .2][assist]; this.level = assist; this.sit(0, 0); this.best = { barrel: 0, speed: 0 }; }
+  sit(X, z) { this.X = X; this.z = z; this.v = [0, 0, 0]; this.h = [1, 0, 0]; this.state = 'sit'; this.time = 0; this.balance = 1; this.lean = 0; this.pumpE = 0; this.wave = null; this.s = this.W.at(X, z); this.pos = this.s.P.slice(); this.boost = 0; this.air = 0; this.prevCrouch = 0; this.vr = 0; this.slip = 0; this.accelN = 0; this.barrel = false; this.lipT = 0; this.foamT = 0; }
+  set(st) { this.state = st; this.time = 0; }
+  // inp: paddle 0..1 (stroke thrust), turn -1..1, popup, lean -1..1 (right +), crouch 0..1, stall 0..1, eye:[x,y,z]
+  step(dt, inp) {
+    const W = this.W, ev = []; this.time += dt; const st = this.state;
+    if (st === 'sit' && inp.paddle > .15) { this.set('prone'); ev.push('prone'); }
+    if (st === 'prone' && inp.paddle < .05 && this.time > 5 && Math.hypot(this.v[0], this.v[2]) < 1 && !inp.keepProne) { this.set('sit'); ev.push('sit'); }
+    this.effort = (this.effort || 0) + (inp.paddle - (this.effort || 0)) * Math.min(1, dt * 2.2);
+    W.step(dt, this.pos[0], this.z, this.state === 'prone' && this.effort > .12);
+    if (st === 'wipe') return ev;
+    const old = this.s, w = W.nearest(this.X); let s = W.at(this.X, this.z, w);
+    const vs = [0, 1, 2].map(i => (s.P[i] - this.lastP(old, s, i)) / dt);
+    // move with velocity, then solve for the water label underneath
+    let tgt = [0, 1, 2].map(i => this.pos[i] + this.v[i] * dt);
+    for (let k = 0; k < 3; k++) { const d = [tgt[0] - s.P[0], tgt[1] - s.P[1], tgt[2] - s.P[2]], a = dot(s.TX, s.TX), b = dot(s.TX, s.TZ), c = dot(s.TZ, s.TZ), e = dot(d, s.TX), f = dot(d, s.TZ), D = a * c - b * b || 1; this.X += clamp((e * c - f * b) / D, -.4, .4); this.z += clamp((f * a - e * b) / D, -.4, .4); s = W.at(this.X, this.z, w); }
+    const N = s.N, H = w.H, c = W.c, onWave = Math.abs(s.xi) < 3 && s.hs > .3;
+    this.pos = s.P.slice(); this.s = s;
+    // velocity must match the moving surface along its normal
+    const s0 = this.surfVel(w, s), vn = dot(s0, N) - dot(this.v, N); this.accelN = mix(this.accelN, clamp(vn / dt, -40, 60), .1); for (let i = 0; i < 3; i++) this.v[i] += N[i] * vn;
+    // water moving past: Bernoulli flow up the face in the wave's frame
+    const tx = nrm(s.TX); let u = [0, 0, 0]; if (onWave) { const q = Math.sqrt(Math.max(c * c - 2 * G * Math.max(0, s.P[1]) * .9, .1 * c * c)); u = [c - tx[0] * q, -tx[1] * q, 0]; const k = ss(3, 2, Math.abs(s.xi)); u = u.map(x => x * k); }
+    this.water = u;
+    let h = this.h; const hn = dot(h, N); h = nrm([h[0] - N[0] * hn, h[1] - N[1] * hn, h[2] - N[2] * hn]);
+    const vr = [this.v[0] - u[0], this.v[1] - u[1], this.v[2] - u[2]], sp = len(vr); let side = nrm(cross(h, N)); // side = surfer's right
+    const vf = dot(vr, h), vl = dot(vr, side); this.vr = sp; this.slip = vl;
+    const gt = [N[0] * G * N[1], -G + N[1] * G * N[1], N[2] * G * N[1]]; // gravity along the surface
+    let kf, kl, turn = 0;
+    if (st === 'sit') { kf = .9; kl = 1.2; turn = inp.turn * 1.1; for (let i = 0; i < 3; i++) this.v[i] += -vr[i] * Math.min(1, dt * 1.6); this.v[0] += -clamp(this.pos[0] * .02, -.3, .3) * dt * 3; }
+    else if (st === 'prone') {
+      kf = this.onFace && s.xi < .56 ? .03 : .2; kl = 1.2; turn = inp.turn * .9 - clamp(this.yawErr(h) * 1.2, -.8, .8);
+      if (this.time < .2) this.caught = false;
+      this.boost = this.effort * (this.level === 2 ? 2.0 : 2.4); // the channel current holds you in the takeoff zone until a wave is close
+      let ta = 99; for (const q of W.list) if (q.x < this.pos[0]) ta = Math.min(ta, (this.pos[0] - q.x - q.H * .7) / c); if (ta > 4 && !this.caught) this.boost *= ss(14, 3, this.pos[0]); if (!this.caught && !onWave && this.pos[0] > 8) this.v[0] -= dt * .5;
+      for (let i = 0; i < 3; i++) this.v[i] += h[i] * this.boost * dt;
+      const face = onWave && s.xi > -.25 && s.xi < .58 && s.TX[1] < -.2; this.onFace = face;
+      if (face && this.effort > .12) { const a = (c - this.v[0]) * (this.level === 2 ? 1.1 : 3.0) * ss(.12, .4, this.effort) * ss(.57, .3, s.xi); this.v[0] += a * dt; if (!this.caught && this.v[0] > c * .55) { this.caught = true; ev.push('caught'); } }
+      if (!face && !onWave) this.caught = false;
+      if (inp.popup) { if (this.caught || (face && this.v[0] > c * .4)) { this.set('ride'); this.wave = w; w.locked = true; this.ride = { t: 0, barrel: 0, top: 0, score: 0, turns: 0, sec: 0, deep: 0, H: w.H, cur: 0 }; ev.push('ride'); } else ev.push('early'); }
+      if (this.caught && s.p > .5 && s.xi < .16) { ev.push('wipe:Over the falls. Pop up sooner.'); }
+      if (this.caught && s.xi < -.5) { this.caught = false; ev.push('missed'); }
+    } else if (st === 'ride') {
+      const R = this.ride; R.t += dt; const dir = w.dir, zeta = (this.z - w.zb) * dir / H; this.zeta = zeta;
+      // --- section script: the lip speeds up or slows down so the wave barrels and opens around you
+      const SC = SECTIONS[W.b.sections]; while (R.t > SC[R.sec][0]) R.sec++; const [, zs, hk] = SC[R.sec];
+      w.hollow += (clamp(W.b.hollow * hk, 0, 1) - w.hollow) * Math.min(1, dt * .7);
+      const vz = this.v[2] * dir, want = clamp(vz + (zeta - zs) * H * .62, W.b.vp * .15, W.b.vp * 1.65);
+      w.vp += (mix(W.b.vp, want, this.assist) - w.vp) * Math.min(1, dt * 2.2);
+      // --- heading: trim line plus the surfer's lean
+      kf = mix(.030, .024, inp.crouch) + inp.stall * .10; kl = 1.1;
+      const lean = clamp(inp.lean, -1, 1); this.lean += (lean - this.lean) * Math.min(1, dt * 7);
+      const down = -dir * this.lean; // + = toward the beach / down the face
+      const xt = mix(mix(.40, .58, ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, inp.stall * .5) + down * .30, tz = nrm(s.TZ), q = Math.max(3, -dot(tx, [u[0] - c, u[1], 0]));
+      const cx = q + clamp((xt - s.xi) * H * 1.5, -9, 9), cz = dir * Math.max(W.b.vp * 1.05, vz * .9);
+      let hd = nrm([tx[0] * cx + tz[0] * cz, tx[1] * cx + tz[1] * cz, tx[2] * cx + tz[2] * cz]);
+      const err = Math.atan2(dot(cross(h, hd), N), dot(h, hd)), auth = ss(1, 7, sp), late = ss(0, .55, R.t);
+      const free = this.level === 2 ? .45 : 1; turn = clamp(err * 3.4, -2.6, 2.6) * free * auth * late - this.lean * (this.level === 2 ? 1.9 : .55) * auth; this.turnRate = turn;
+      // speed: gravity does the work; pumping and a little help keep it alive
+      const ext = clamp((this.prevCrouch - inp.crouch) / dt, 0, 4); this.prevCrouch += (inp.crouch - this.prevCrouch) * Math.min(1, dt * 12); this.pumpE = mix(this.pumpE, ext, .05);
+      const push = this.pumpE * 2.2 + this.assist * clamp((W.b.vp * 1.12 - vz) * 1.5, 0, 6) * (1 - inp.stall); this.v[2] += dir * push * dt * late;
+      this.v[0] += clamp((c - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.1, -9, 9) * this.assist * dt * (s.p > .3 ? 1 : .4);
+      // --- barrel, balance, danger
+      const wasB = this.barrel; this.barrel = s.p > .53 && s.p < .8 && w.hollow > .55 && s.xi > .1 && s.xi < 1.05 && s.hs > .6; 
+      if (this.barrel) { R.barrel += dt; R.cur += dt; R.deep = Math.max(R.deep, -zeta); R.score += dt * 120 * (1 + Math.max(0, -zeta)); }
+      if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
+      R.top = Math.max(R.top, len(this.v)); R.score += dt * (4 + Math.abs(turn) * sp * 1.6);
+      const foam = s.p > .79 && s.foam > .4; this.foamT = foam ? this.foamT + dt : Math.max(0, this.foamT - dt);
+      const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 4) * .12;
+      this.balance = clamp(this.balance + dt * (.35 - drain * [.7, 1, 1.5][this.level]), 0, 1);
+      if (this.balance <= 0) ev.push(foam ? 'wipe:The foam ball got you.' : 'wipe:Lost your balance.');
+      if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .07) ev.push('wipe:Sucked up and over the falls.');
+      if (R.t > 1) { this.lipT = inp.hit ? this.lipT + dt : 0; if (this.lipT > .12) ev.push(s.p > .45 ? 'wipe:Lip to the head. Stay low in there.' : 'wipe:Caught an edge.'); }
+      if (s.xi < -.75 || (R.t > 3 && (zeta > 6 || s.hs * w.H < 1.2)) || (R.t > 5 && s.p < .16)) ev.push('done'); if (this.z * dir > w.zEnd + 45) ev.push('done');
+    }
+    if (st !== 'sit') { // fins and rails: slippery lengthwise, locked sideways
+      const f1 = vf / (1 + kf * Math.abs(vf) * dt), l1 = vl * Math.exp(-kl * Math.max(sp, 1.5) * dt * (st === 'ride' ? .75 : 1));
+      for (let i = 0; i < 3; i++) this.v[i] += h[i] * (f1 - vf) + side[i] * (l1 - vl) + gt[i] * dt * (st === 'prone' && !this.onFace ? .3 : 1);
+    }
+    this.h = rot(h, N, turn * dt); this.N = N; this.last = { P: s.P.slice(), wx: w.x, X: this.X, z: this.z };
+    return ev;
+  }
+  yawErr(h) { return Math.atan2(-h[2], h[0]); }
+  lastP(o, s, i) { return s.P[i]; }
+  surfVel(w, s) { // velocity of the surface pattern at a fixed label, by finite difference in time
+    const W = this.W, d = .004, sv = [w.x, w.zb, W.t]; w.x += W.c * d; if (w.locked) w.zb += w.dir * w.vp * d; W.t += d; const S = w.S; w.S = .3 + .7 * ss(-95, -8, w.x); const b = W.at(this.X, this.z, w).P; w.S = S; [w.x, w.zb, W.t] = sv; const a = s.P; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d];
+  }
+}
+export { clamp, ss, mix, dot, cross, nrm, len, rot };

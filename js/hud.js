@@ -1,0 +1,22 @@
+// In-headset text and menu, drawn to a canvas and floated in front of the surfer.
+import * as THREE from 'three';
+import { BREAKS, SIZE_NAMES, ASSIST_NAMES } from './breaks.js';
+const W = 1024, H = 640, FT = '"Avenir Next","Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+export class Panel {
+  constructor() { this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H; this.x = this.c.getContext('2d'); this.t = new THREE.CanvasTexture(this.c); this.t.colorSpace = THREE.SRGBColorSpace; this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5 * H / W), new THREE.MeshBasicMaterial({ map: this.t, transparent: true, depthTest: false, toneMapped: false })); this.mesh.renderOrder = 90; this.mesh.visible = false; this.on = 0; this.a = 0; this.menuOn = false; this.hit = []; this.hov = null; this.yaw = null; }
+  clear() { if (!this.menuOn) this.on = 0; }
+  text(s, x, y, f, col, al = 'center') { const c = this.x; c.font = f; c.textAlign = al; c.fillStyle = col; c.shadowColor = 'rgba(0,20,26,.75)'; c.shadowBlur = 16; c.fillText(s, x, y); c.shadowBlur = 0; }
+  wrap(s, y, f, col) { const c = this.x; c.font = f; let l = ''; for (const w of s.split(' ')) { if (c.measureText(l + w).width > 860) { this.text(l.trim(), W / 2, y, f, col); y += 52; l = ''; } l += w + ' '; } this.text(l.trim(), W / 2, y, f, col); }
+  message(a, b) { if (this.menuOn) return; this.x.clearRect(0, 0, W, H); this.text(a, W / 2, 300, `600 92px ${FT}`, '#fff'); if (b) this.wrap(b, 370, `400 40px ${FT}`, '#e3f2f0'); this.t.needsUpdate = true; this.on = 1; }
+  result(h, rows, foot) { if (this.menuOn) return; this.x.clearRect(0, 0, W, H); this.text(h, W / 2, 200, `600 84px ${FT}`, '#fff'); rows.forEach(([v, l], i) => { const x = 152 + i * 240; this.text(v, x, 330, `600 54px ${FT}`, '#fff'); this.text(l, x, 376, `400 30px ${FT}`, '#cfe6e3'); }); if (foot) this.wrap(foot, 460, `400 36px ${FT}`, '#e3f2f0'); this.t.needsUpdate = true; this.on = 1; }
+  menu(on, cfg, cb) {
+    this.menuOn = on; this.on = on ? 1 : 0; if (!on) return; this.cb = cb; this.cfg = cfg; const c = this.x, b = BREAKS[cfg.spot]; c.clearRect(0, 0, W, H); c.fillStyle = 'rgba(6,32,38,.88)'; c.beginPath(); c.roundRect(0, 0, W, H, 34); c.fill(); this.hit = [];
+    const rows = [['spot', 'Break', b.name], ['size', 'Swell', `${SIZE_NAMES[cfg.size]}, ${b.sizes[cfg.size]} m`], ['dir', 'Direction', { natural: b.both ? 'Both ways' : 'Natural ' + (b.dir < 0 ? 'left' : 'right'), left: 'Lefts', right: 'Rights' }[cfg.dir]], ['assist', 'Help', ASSIST_NAMES[cfg.assist]], ['stance', 'Stance', cfg.stance === 'goofy' ? 'Goofy' : 'Regular'], ['comfort', 'Comfort vignette', cfg.comfort ? 'On' : 'Off'], ['skin', 'Skin tone', String(cfg.skin + 1)]];
+    rows.forEach(([k, l, v], i) => { const y = 24 + i * 70; if (this.hov === k) { c.fillStyle = 'rgba(255,255,255,.12)'; c.beginPath(); c.roundRect(24, y, W - 48, 64, 14); c.fill(); } this.text(l, 52, y + 44, `400 34px ${FT}`, '#b9d6d3', 'left'); this.text(v, W - 52, y + 44, `600 36px ${FT}`, '#fff', 'right'); this.hit.push([k, y, y + 68]); });
+    c.fillStyle = this.hov === 'go' ? '#ffd9a0' : '#f6c177'; c.beginPath(); c.roundRect(24, 530, W - 48, 88, 18); c.fill(); c.font = `600 42px ${FT}`; c.textAlign = 'center'; c.fillStyle = '#10272b'; c.fillText('Paddle out', W / 2, 588); this.hit.push(['go', 524, 624]); this.t.needsUpdate = true;
+  }
+  pick(r) { const h = r.intersectObject(this.mesh)[0]; if (!h) return null; const y = (1 - h.uv.y) * H; const q = this.hit.find(a => y >= a[1] && y < a[2]); return q ? q[0] : null; }
+  hover(r) { const k = this.pick(r); if (k && k !== this.hov) { this.hov = k; this.menu(true, this.cfg, this.cb); } }
+  click(r) { const k = this.pick(r); if (k) this.cb(k); }
+  step(dt, hp, hq, xr) { this.a += ((xr ? this.on : 0) - this.a) * Math.min(1, dt * 8); this.mesh.visible = this.a > .01; if (!this.mesh.visible) { this.yaw = null; return; } this.mesh.material.opacity = this.a; const y = new THREE.Euler().setFromQuaternion(hq, 'YXZ').y; if (this.yaw === null) this.yaw = y; let d = Math.atan2(Math.sin(y - this.yaw), Math.cos(y - this.yaw)); if (!this.menuOn) this.yaw += d * Math.min(1, dt * 2.5); const r = this.menuOn ? 1.35 : 2.1; this.mesh.position.set(hp.x - Math.sin(this.yaw) * r, hp.y + (this.menuOn ? -.05 : .28), hp.z - Math.cos(this.yaw) * r); this.mesh.rotation.set(0, this.yaw, 0); }
+}
