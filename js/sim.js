@@ -79,7 +79,7 @@ export class Waves {
 const rot = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), x = cross(k, v), d = dot(k, v) * (1 - c); return [v[0] * c + x[0] * s + k[0] * d, v[1] * c + x[1] * s + k[1] * d, v[2] * c + x[2] * s + k[2] * d]; };
 export class Surfer {
   constructor(waves, assist) { this.W = waves; this.assist = [.95, .65, .2][assist]; this.level = assist; this.sit(0, 0); this.best = { barrel: 0, speed: 0 }; }
-  sit(X, z) { this.X = X; this.z = z; this.v = [0, 0, 0]; this.h = [1, 0, 0]; this.state = 'sit'; this.time = 0; this.balance = 1; this.lean = 0; this.pumpE = 0; this.wave = null; this.s = this.W.at(X, z); this.pos = this.s.P.slice(); this.boost = 0; this.air = 0; this.prevCrouch = 0; this.vr = 0; this.slip = 0; this.accelN = 0; this.barrel = false; this.lipT = 0; this.foamT = 0; }
+  sit(X, z) { this.X = X; this.z = z; this.v = [0, 0, 0]; this.h = [1, 0, 0]; this.state = 'sit'; this.time = 0; this.balance = 1; this.lean = 0; this.pumpE = 0; this.wave = null; this.s = this.W.at(X, z); this.pos = this.s.P.slice(); this.boost = 0; this.air = 0; this.prevCrouch = 0; this.vr = 0; this.slip = 0; this.accelN = 0; this.barrel = false; this.lipT = 0; this.trim = 0; this.foamT = 0; }
   set(st) { this.state = st; this.time = 0; }
   // inp: paddle 0..1 (stroke thrust), turn -1..1, popup, lean -1..1 (right +), crouch 0..1, stall 0..1, eye:[x,y,z]
   step(dt, inp) {
@@ -124,33 +124,42 @@ export class Surfer {
       // --- section script: the lip speeds up or slows down so the wave barrels and opens around you
       const SC = SECTIONS[W.b.sections]; while (R.t > SC[R.sec][0]) R.sec++; const [, zs, hk] = SC[R.sec];
       w.hollow += (clamp(W.b.hollow * hk, 0, 1) - w.hollow) * Math.min(1, dt * .7);
-      const vz = this.v[2] * dir, want = clamp(vz + (zeta - zs) * H * .62, W.b.vp * .15, W.b.vp * 1.65);
+      // what the surfer is asking for: lean = rail (right +), trim = weight over the nose (+, drive) or the tail (-, stall)
+      const lin = clamp(inp.lean, -1, 1), tin = clamp(inp.trim || 0, -1, 1); this.lean += (lin - this.lean) * Math.min(1, dt * 11); this.trim = (this.trim || 0) + (tin - (this.trim || 0)) * Math.min(1, dt * 6);
+      const vz = this.v[2] * dir, drive = Math.max(0, this.trim) * ss(2.9, 1.7, zeta), brake = clamp(Math.max(0, -this.trim) + inp.stall, 0, 1), auto = this.level < 2;
+      // the lip still finds you, but it gives you room: drive and you race out in front, stall and it comes over you
+      const zg = zs + drive * 1.7 - brake * (zs < 0 ? .35 : 1.5), follow = .62 * (1 - .60 * Math.max(drive, brake));
+      const want = clamp(vz * (1 - .30 * drive + .12 * brake) + (zeta - zg) * H * follow, W.b.vp * .15, W.b.vp * 1.65);
       w.vp += (mix(W.b.vp, want, this.assist) - w.vp) * Math.min(1, dt * 2.2);
-      // --- heading: trim line plus the surfer's lean
-      kf = mix(.030, .024, inp.crouch) + inp.stall * .10; kl = 1.1;
-      const lean = clamp(inp.lean, -1, 1); this.lean += (lean - this.lean) * Math.min(1, dt * 7);
-      const down = -dir * this.lean; // + = toward the beach / down the face
-      const xt = mix(mix(.40, .58, ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, inp.stall * .5) + down * .30, tz = nrm(s.TZ), q = Math.max(3, -dot(tx, [u[0] - c, u[1], 0]));
-      const cx = q + clamp((xt - s.xi) * H * 1.5, -9, 9), cz = dir * Math.max(W.b.vp * 1.05, vz * .9);
-      let hd = nrm([tx[0] * cx + tz[0] * cz, tx[1] * cx + tz[1] * cz, tx[2] * cx + tz[2] * cz]);
+      kf = mix(.030, .024, inp.crouch) + brake * .12 - drive * .010; kl = 1.1;
+      if (auto && inp.hit) w.vp = Math.min(w.vp, W.b.vp * .1); // guided: the curtain hesitates rather than guillotining you
+      if (auto && s.p > .38 && w.hollow > .5 && s.xi < .25) { this.v[0] += (.25 - s.xi) * H * 12 * dt; if (!this.level) this.X += (.25 - s.xi) * H * dt * 3.5; }
+      // --- rails. A held lean carves for as long as you hold it; let go and the board settles back onto a trim line
+      let down = -dir * this.lean; const edge = s.p > (auto ? .37 : .44) && w.hollow > .5, near = ss(edge ? .37 : .02, edge ? .20 : -.22, s.xi); if (auto) down = Math.max(down, -1 + 1.9 * near); // guided: never up into the falls
+      const W1 = ss(.06, .55, Math.abs(down)), tz = nrm(s.TZ), q = Math.max(3, -dot(tx, [u[0] - c, u[1], 0]));
+      const xt = clamp(mix(mix(.40, .58, ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, brake * .3) + down * .46 + drive * .10, edge ? .20 : -.12, .98);
+      const cx = q + clamp((xt - s.xi) * H * 1.9, -13, 12), cz = dir * mix(Math.max(W.b.vp * 1.05, vz * .9), Math.max(vz, W.b.vp * .4), brake);
+      const trimH = nrm([tx[0] * cx + tz[0] * cz, tx[1] * cx + tz[1] * cz, tx[2] * cx + tz[2] * cz]), line = [tz[0] * dir, tz[1] * dir, tz[2] * dir];
+      // lean picks an angle on the wave: down points you at the beach, up points you at the lip, and on an open shoulder a full lean is a cutback
+      const open = ss(.40, .22, s.p), swing = down > 0 ? Math.max(.25, 1.34 - Math.acos(clamp(dot(trimH, line), -1, 1))) : 1.05 + .75 * open, side1 = dot(cross(line, tx), N) > 0 ? 1 : -1, hd = rot(trimH, N, side1 * down * swing * (this.level === 2 ? 1.15 : 1));
       const err = Math.atan2(dot(cross(h, hd), N), dot(h, hd)), auth = ss(1, 7, sp), late = ss(0, .55, R.t);
-      const free = this.level === 2 ? .45 : 1; turn = clamp(err * 3.4, -2.6, 2.6) * free * auth * late - this.lean * (this.level === 2 ? 1.9 : .55) * auth; this.turnRate = turn;
-      // speed: gravity does the work; pumping and a little help keep it alive
-      const ext = clamp((this.prevCrouch - inp.crouch) / dt, 0, 4); this.prevCrouch += (inp.crouch - this.prevCrouch) * Math.min(1, dt * 12); this.pumpE = mix(this.pumpE, ext, .05);
-      const push = this.pumpE * 2.2 + this.assist * clamp((W.b.vp * 1.12 - vz) * 1.5, 0, 6) * (1 - inp.stall); this.v[2] += dir * push * dt * late;
-      this.v[0] += clamp((c - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.1, -9, 9) * this.assist * dt * (s.p > .3 ? 1 : .4);
+      turn = clamp(err * (3.6 + 2.2 * W1), -4.4, 4.4) * (this.level === 2 ? .62 + .38 * W1 : 1) * auth * late; this.turnRate = turn;
+      // speed: gravity does the work; pumping, driving and a little help keep it alive
+      const ext = clamp((this.prevCrouch - inp.crouch) / dt, 0, 4), al = Math.max(0, dot(h, line)); this.prevCrouch += (inp.crouch - this.prevCrouch) * Math.min(1, dt * 12); this.pumpE = mix(this.pumpE, ext, .05);
+      const push = (this.pumpE * 2.6 + drive * 3.4 + this.assist * clamp((W.b.vp * (1.12 + .34 * drive - .45 * brake) - vz) * 1.5, 0, 6) * (1 - brake)) * al; for (let i = 0; i < 3; i++) this.v[i] += line[i] * push * dt * late; if (brake > .05) this.v[2] -= dir * Math.max(0, vz - W.b.vp * .35) * brake * 1.5 * dt;
+      this.v[0] += clamp((c - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.3, -11, 11) * this.assist * (1 - .45 * W1) * dt * (s.p > .3 ? 1 : .4);
       // --- barrel, balance, danger
       const wasB = this.barrel; this.barrel = s.p > .53 && s.p < .8 && w.hollow > .55 && s.xi > .1 && s.xi < 1.05 && s.hs > .6; 
       if (this.barrel) { R.barrel += dt; R.cur += dt; R.deep = Math.max(R.deep, -zeta); R.score += dt * 120 * (1 + Math.max(0, -zeta)); }
       if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
-      R.top = Math.max(R.top, len(this.v)); R.score += dt * (4 + Math.abs(turn) * sp * 1.6);
+      R.top = Math.max(R.top, len(this.v)); R.score += dt * (4 + Math.min(3, Math.abs(turn)) * sp * 1.9);
       const foam = s.p > .79 && s.foam > .4; this.foamT = foam ? this.foamT + dt : Math.max(0, this.foamT - dt);
-      const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 4) * .12;
+      const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 5.5) * .10;
       this.balance = clamp(this.balance + dt * (.35 - drain * [.7, 1, 1.5][this.level]), 0, 1);
       if (this.balance <= 0) ev.push(foam ? 'wipe:The foam ball got you.' : 'wipe:Lost your balance.');
-      if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .07) ev.push('wipe:Sucked up and over the falls.');
-      if (R.t > 1) { this.lipT = inp.hit ? this.lipT + dt : 0; if (this.lipT > .12) ev.push(s.p > .45 ? 'wipe:Lip to the head. Stay low in there.' : 'wipe:Caught an edge.'); }
-      if (s.xi < -.75 || (R.t > 3 && (zeta > 6 || s.hs * w.H < 1.2)) || (R.t > 5 && s.p < .16)) ev.push('done'); if (this.z * dir > w.zEnd + 45) ev.push('done');
+      if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .10 && !this.level) this.X += (.18 - s.xi) * H * dt * 10; else if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .07) ev.push('wipe:Sucked up and over the falls.');
+      if (R.t > 1) { this.lipT = inp.hit ? this.lipT + dt : 0; if (this.lipT > [.45, .22, .12][this.level]) ev.push(s.p > .45 ? 'wipe:Lip to the head. Stay low in there.' : 'wipe:Caught an edge.'); }
+      if (s.xi < -.75 || (R.t > 3 && (zeta > 6 || s.hs * w.H < 1.2)) || (R.t > 5 && s.p < .11)) ev.push('done'); if (this.z * dir > w.zEnd + 45) ev.push('done');
     }
     if (st !== 'sit') { // fins and rails: slippery lengthwise, locked sideways
       const f1 = vf / (1 + kf * Math.abs(vf) * dt), l1 = vl * Math.exp(-kl * Math.max(sp, 1.5) * dt * (st === 'ride' ? .75 : 1));
