@@ -1,10 +1,11 @@
 // Every surf spot is data. dir: -1 = left (surfer goes left facing the beach), +1 = right.
+// Code Red is sized from photographs: a crouched surfer is about a tenth of the face at Teahupo'o.
 // H = wave face height in metres, hollow 0..1 (0 = crumbling shoulder, 1 = square barrel).
 export const BREAKS = {
-  teahupoo: { name: "Teahupo'o", sub: 'Tahiti · shallow reef slab', dir: -1, sizes: [4.2, 6.5, 9], hollow: 1, vp: 7.0, env: 'tahiti', depth: 1.7, lagoon: 3.2, tint: [1, 1, 1], boats: true, sections: 'slab' },
-  pipeline: { name: 'Pipeline', sub: "O'ahu North Shore · lava reef", dir: -1, both: true, sizes: [3.4, 5, 7], hollow: .95, vp: 7.2, env: 'oahu', depth: 2.6, lagoon: 1.8, tint: [.92, 1, 1.04], sections: 'slab' },
-  waimea: { name: 'Waimea Bay', sub: "O'ahu North Shore · big-wave drop", dir: 1, sizes: [7, 10, 14], hollow: .22, vp: 6.2, env: 'oahu', depth: 7, lagoon: 6, tint: [.7, .92, 1], sections: 'drop' },
-  sunset: { name: 'Sunset Beach', sub: "O'ahu North Shore · long shifting walls", dir: 1, sizes: [3.6, 5.5, 7.5], hollow: .45, vp: 6.6, env: 'oahu', depth: 4, lagoon: 3, tint: [.88, .98, 1.04], sections: 'wall' }
+  teahupoo: { name: "Teahupo'o", sub: 'Tahiti · shallow reef slab', dir: -1, sizes: [4.2, 6.5, 14], hollow: 1, vp: 7.0, env: 'tahiti', depth: 1.7, lagoon: 3.2, tint: [1, 1, 1], boats: true, sections: 'slab' },
+  pipeline: { name: 'Pipeline', sub: "O'ahu North Shore · lava reef", dir: -1, both: true, sizes: [3.4, 5, 11], hollow: .95, vp: 7.2, env: 'oahu', depth: 2.6, lagoon: 1.8, tint: [.92, 1, 1.04], sections: 'slab' },
+  waimea: { name: 'Waimea Bay', sub: "O'ahu North Shore · big-wave drop", dir: 1, sizes: [7, 10, 19], hollow: .22, vp: 6.2, env: 'oahu', depth: 7, lagoon: 6, tint: [.7, .92, 1], sections: 'drop' },
+  sunset: { name: 'Sunset Beach', sub: "O'ahu North Shore · long shifting walls", dir: 1, sizes: [3.6, 5.5, 12], hollow: .45, vp: 6.6, env: 'oahu', depth: 4, lagoon: 3, tint: [.88, .98, 1.04], sections: 'wall' }
 };
 export const SIZE_NAMES = ['Solid', 'Heavy', 'Code Red'];
 export const ASSIST_NAMES = ['Guided', 'Natural', 'Raw'];
