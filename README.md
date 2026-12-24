@@ -20,9 +20,12 @@ WebXR needs https, which Pages provides. To run it locally: `npx http-server`, t
 | Speed up, run ahead of the lip | Weight or stick forward | W |
 | Tuck | Crouch | S |
 | Pull back into the barrel | Weight or stick back, or drag a hand in the wall | C |
+| After a wipeout | Paddle for the surface, or A / X to skip | W, or Space to skip |
 | Menu / recentre | B or Y / click a stick | Esc leaves |
 
 Sit facing the horizon. When a set wave stands up, start paddling: the view blinks round to face the beach. When you feel the buzz, stand.
+
+Wipeouts in the headset are set to **Softer**: the water spins and your view sways. **Full spin**, in the menu, turns your whole view over with you. Sit down before you try it.
 
 Clear a space about 2 m by 2 m. You will be swinging your arms and standing up quickly.
 
@@ -32,10 +35,11 @@ Clear a space about 2 m by 2 m. You will be swinging your arms and standing up q
 - `js/sim.js`: wave field and board physics. `node tools/test-ride.mjs` rides every break, size and direction.
 - `tools/bake-wave.mjs`: the shape of the wave itself, as cross-sections.
 - Art bakes, in order: `tools/bake.c` (sky, islands), `bake-reef.c 0..3` (one sea floor per break), `bake-foam.c` (whitewater, foam, splashes), `bake.py` (packs them, paints the shore), `bake-board.py`, `bake-body.py <makehuman data>` (surfer).
-- `js/body.js`: full-body solver for the surfer. `js/spray.js`: splashes.
+- `tools/bake-fluid.c`: 3D fluid simulation of the lip landing and turning into whitewater. `bake-fluid.py` packs its water surface and droplet paths for the game. `bake-boil.c` makes the churning foam surface.
+- `js/foam.js`: live foam solver on the GPU. `js/spray.js`: droplets. `js/wipeout.js`: falls, tumbling and hold-downs. `js/body.js`: full-body solver for the surfer.
 - URL options: `?spot=waimea&size=2&dir=left&assist=1`
 
-If the headset struggles, choose "Smoother" under Headset picture before entering VR. The game also lowers resolution by itself when frames run long.
+If the headset struggles, choose "Smoother" under Headset picture before entering VR. The game also lowers resolution and thins the spray by itself when frames run long.
 
 ## Credits
 

@@ -38,7 +38,7 @@ export class Foam {
       vec3 cr(vec2 u){const float N=512.;vec2 p=u*N-.5,i=floor(p),f=p-i;vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2,c=(i+.5+w2/w)/N,a=(i-.5)/N,b=(i+2.5)/N;
         vec3 m=texture2D(tF,c).rgb;vec3 r=m*w.x*w.y+texture2D(tF,vec2(c.x,a.y)).rgb*w.x*w0.y+texture2D(tF,vec2(a.x,c.y)).rgb*w0.x*w.y+texture2D(tF,vec2(b.x,c.y)).rgb*w3.x*w.y+texture2D(tF,vec2(c.x,b.y)).rgb*w.x*w3.y;float k=w.x*w.y+w.x*w0.y+w0.x*w.y+w3.x*w.y+w.x*w3.y;return max(r/k,0.);}
       void main(){vec2 q=lab(),v=texture2D(tV,vQ).xy;vec3 f=cr(vQ+uShift-v*uDt*uWin.w);vec3 c=churn(q);
-      f.r-=uDt*(f.r*.055+.85*max(f.r-.58,0.));f.g*=exp(-uDt*.30);f.b*=exp(-uDt*1.5);
+      f.r-=uDt*(f.r*.075+1.25*max(f.r-.50,0.));f.g*=exp(-uDt*.30);f.b*=exp(-uDt*1.5);
       f.r=max(f.r,c.y*1.02);f.g=max(f.g,max(c.x,c.y*.8));f.b=max(f.b,c.x);
       vec2 r=q-uRail.xy;float k=exp(-dot(r,r)/(uRail.w*uRail.w));f.r+=k*uRail.z*uDt*7.;f.g+=k*uRail.z*uDt*5.; r=q-uHit.xy;k=exp(-dot(r,r)/(uHit.w*uHit.w))*uHit.z*uDt*6.;f+=vec3(k,k,k);
       f=min(f,vec3(1.05,1.,1.));vec2 s=vQ+uShift;if(s.x<0.||s.y<0.||s.x>1.||s.y>1.)f=vec3(c.y,c.x,c.x);gl_FragColor=vec4(f,1.);}`, u);
