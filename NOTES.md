@@ -52,7 +52,7 @@ The SideFX [ocean workflow](https://www.sidefx.com/docs/houdini/fluid/oceans.htm
 - Displacement detail fades out when it is finer than the local row spacing, which is what made the crest and the lip look jagged. Highlights widen where the normal changes faster than the pixels can follow.
 - Headset browsers use `FS_LITE`, a separate water shader. It reads sky and mountains from one small cube map and takes broad terms from the grid. Keep both shaders in step when changing the look of the water.
 - In VR the foam solver spreads one step over two frames.
-- Code Red is now 14 m at Teahupo'o, 11 m at Pipeline, 19 m at Waimea and 12 m at Sunset. A crouched surfer is about a tenth of the face. Faster waves run further in before they fade, so the tube does not collapse on a rider.
+- Code Red is now 15 m at Teahupo'o, 12 m at Pipeline, 21 m at Waimea and 12.5 m at Sunset. A crouched surfer is about a tenth of the face. Faster waves run further in before they fade, so the tube does not collapse on a rider.
 - Glass wind removes the short chop, small ripples and streaks from the flats and from inside the tube.
 - The foam in front of the break stays low. Most of the visible impact is haze launched shoreward from the point where the lip lands, at roughly 20 to 60 degrees.
 - Large waves have a synthesized crash with most of its energy below 120 Hz, delayed and dulled by distance. Quest 2 speakers reproduce little of that range, so check it with headphones as well.

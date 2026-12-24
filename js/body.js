@@ -595,7 +595,15 @@ export class Body {
         this.leg(s, hj(s), qp, an, toe, tu, X.clone().addScaledVector(zs, 1.04).addScaledVector(UP, .42));
       }
       else if (o.state === 'tumble') { const h = hj(s), a = o.t * (3.1 + .5 * sg) + sg * 1.4, k = o.power, d = Y.clone().multiplyScalar(-1).addScaledVector(X, .25 + .75 * k * Math.sin(a)).addScaledVector(zs, .16 + .35 * k * (.5 + .5 * Math.sin(a * .8 + 1))).normalize(), an = h.clone().addScaledVector(d, .72 - .26 * k * (.5 + .5 * Math.cos(a * 1.1))), toe = X.clone().addScaledVector(Y, -.8).normalize(), tu = X.clone().addScaledVector(toe, -toe.dot(X)).addScaledVector(Y, .3).normalize(); tu.addScaledVector(toe, -tu.dot(toe)).normalize(); this.leg(s, h, qp, an, toe, tu, X.clone().addScaledVector(zs, .35)); }
-      else if (o.state === 'prone') { const h = hj(s), an = h.clone().addScaledVector(X, -.80).addScaledVector(Y, .05 + .03 * Math.sin(o.t * 2 + sg)).addScaledVector(zs, .0); const toe = X.clone().negate().addScaledVector(Y, -.45).normalize(), tu = Y.clone().negate().addScaledVector(toe, toe.dot(Y)).normalize(); this.leg(s, h, qp, an, toe, tu, Y.clone().negate()); }
+      else if (o.state === 'prone') {
+        const h = hj(s), dk = o.duck || 0;
+        const backFoot = (s === 'R') !== !!o.goofy;
+        const ax = dk > .05 ? (backFoot ? -.58 - .10 * dk : -.76) : -.80;
+        const ay = dk > .05 ? (backFoot ? .03 : .08 + .18 * dk) : .05 + .03 * Math.sin(o.t * 2 + sg);
+        const an = h.clone().addScaledVector(X, ax).addScaledVector(Y, ay).addScaledVector(zs, .0);
+        const toe = X.clone().negate().addScaledVector(Y, -.45).normalize(), tu = Y.clone().negate().addScaledVector(toe, toe.dot(Y)).normalize();
+        this.leg(s, h, qp, an, toe, tu, Y.clone().negate());
+      }
       else {
         const front = (s === 'L') !== !!o.goofy;
         const x = (front ? .26 : -.50) * (o.length || 1) * k, yaw = front ? .78 : .08;
@@ -612,7 +620,7 @@ export class Body {
       if (!H) H = this.idleHand(o, s, sg, pc, cF, cU, out, E);
       H.pose ||= o.state === 'prone' ? 'paddle' : 'ride';
       const pole = o.state === 'prone'
-        ? out.clone().multiplyScalar(1).addScaledVector(Y, .72).addScaledVector(X, -.35)
+        ? out.clone().multiplyScalar(.95).addScaledVector(Y, .82).addScaledVector(X, -.18)
         : o.state === 'sit'
           ? out.clone().multiplyScalar(.72).addScaledVector(cU, -.78).addScaledVector(cF, -.48)
           : cU.clone().multiplyScalar(-.88).addScaledVector(out, .62).addScaledVector(cF, -.42);
@@ -623,6 +631,16 @@ export class Body {
     const { X, Y, Z } = o, sh = pc(this.R[s].sh), hq = (f, b) => { const z = f.clone().negate().normalize(), y = b.clone().addScaledVector(z, -b.dot(z)).normalize(); return Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z)); }, zr = Z.clone().multiplyScalar(-sg);
     const spin = o.spin || 0, spMag = Math.abs(spin);
     if (o.state === 'prone') {
+      if ((o.duck || 0) > .06) {
+        // Duck dive: hands planted forward on the rails pushing the nose deep underwater
+        const dk = o.duck;
+        const p = sh.clone()
+          .addScaledVector(X, .20 + .16 * dk)
+          .addScaledVector(zr, .175)
+          .addScaledVector(Y, -.13 - .07 * dk);
+        const aimD = X.clone().multiplyScalar(.78).addScaledVector(Y, -.42).normalize();
+        return { p, q: hq(aimD, Y.clone().addScaledVector(zr, .32)), pose: 'rest', grip: [.22 + .35 * dk, .28 + .42 * dk] };
+      }
       if (spMag > .12 && (o.paddle || 0) < .4) {
         // Opposite-hand counter-paddling while prone: right pulls back & left pushes forward (or vice versa)
         const dir = Math.sign(spin) * (-sg); // +1 = pull back, -1 = push forward
@@ -633,9 +651,23 @@ export class Body {
         const aimD = X.clone().multiplyScalar(.55 - .25 * sweep).addScaledVector(Y, -.65).addScaledVector(zr, .22);
         return { p, q: hq(aimD, zr.clone().multiplyScalar(.5).addScaledVector(Y, .6)), pose: 'spin' };
       }
-      const a = o.stroke * 6.283 + (sg > 0 ? 0 : Math.PI), c = Math.cos(a), si = Math.sin(a);
-      const p = sh.clone().addScaledVector(X, .05 + .34 * c).addScaledVector(zr, .15 + .05 * si).addScaledVector(Y, -.19 + (si > 0 ? .22 * si : .18 * si));
-      return { p, q: hq(X.clone().multiplyScalar(si > 0 ? .95 : .55).addScaledVector(Y, si > 0 ? -.35 : -.88), zr.clone().multiplyScalar(.38).addScaledVector(Y, .65).addScaledVector(X, si > 0 ? 0 : .75)), pose: 'paddle' };
+      // Forward crawl paddle stroke:
+      // As theta increases, fwd = -cos(theta) has dfwd/dt = +sin(theta)*dtheta/dt.
+      // When air = sin(theta) > 0 (hand high above water), dfwd/dt > 0 -> hand swings FORWARD (+X toward nose)!
+      // When air = sin(theta) < 0 (hand deep underwater), dfwd/dt < 0 -> hand pulls BACKWARD (-X toward hips)!
+      const theta = o.stroke * Math.PI * 2 + (sg > 0 ? 0 : Math.PI);
+      const fwd = -Math.cos(theta), air = Math.sin(theta);
+      const recover = air > 0;
+      const liftY = recover ? -.11 + .22 * air : -.11 + .23 * air;
+      const latZ = .16 + (recover ? .045 * air : .02 * air);
+      const p = sh.clone().addScaledVector(X, .06 + .35 * fwd).addScaledVector(zr, latZ).addScaledVector(Y, liftY);
+      const handFwd = recover
+        ? X.clone().multiplyScalar(.95).addScaledVector(Y, -.24 - .24 * fwd)
+        : X.clone().multiplyScalar(.24).addScaledVector(Y, -.96);
+      const handBack = recover
+        ? Y.clone().multiplyScalar(.86).addScaledVector(zr, .34)
+        : X.clone().multiplyScalar(.90).addScaledVector(Y, .24).addScaledVector(zr, .26);
+      return { p, q: hq(handFwd, handBack), pose: 'paddle' };
     }
     if (o.state === 'tumble') { const a = o.t * (3.7 + .6 * sg) + sg * 2, k = o.power, d = X.clone().multiplyScalar(.62 + .30 * Math.sin(a * .9)).addScaledVector(Y, -.22 + .50 * k * Math.sin(a)).addScaledVector(out, .45 + .40 * k * Math.cos(a * .7)).normalize(); return { p: sh.clone().addScaledVector(d, .44 - .08 * k * Math.cos(a * 1.3)), q: hq(d.clone().addScaledVector(Y, .25 * Math.sin(a * 1.6)), Y.clone().addScaledVector(out, .5)), pose: 'ride' }; }
     if (o.state === 'sit') {

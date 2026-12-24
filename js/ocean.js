@@ -63,9 +63,10 @@ void main(){
     P+=up*crest*(.022+.034*uBD.w)*ss(.8,.16,along);
     if(uPaddle.x>.02){
       float dx=uBD.x*.92-b.x, sideGap=abs(b.z)-railAt(clamp(b.x,-uBD.x,uBD.x));
-      float vLine=sideGap-max(0.,dx)*.34;
-      float vEnv=ss(-.04,.06,sideGap)*exp(-max(0.,sideGap)*1.8)*exp(-max(0.,dx)*.8)*ss(-.25,.05,dx)*ss(.25,.02,abs(b.y));
-      P+=up*(.008+.006*uPaddle.z)*uPaddle.x*vEnv*sin(vLine*19.-uT*8.5);
+      float vDist=sideGap-max(0.,dx)*.32;
+      float vPhase=sideGap*20.+max(0.,dx)*11.-uT*9.5;
+      float vEnv=ss(-.04,.06,sideGap)*exp(-abs(vDist)*2.1)*exp(-max(0.,dx)*.75)*ss(-.25,.05,dx)*ss(.25,.02,abs(b.y));
+      P+=up*(.008+.006*uPaddle.z)*uPaddle.x*vEnv*sin(vPhase);
     }}}
   o0=vec4(P,float(w)+.99*sat(tr));
   o1=vec4(oct(s.N),s.foam,floor(sat(s.bend)*255.)+.99*sat(s.strain));
@@ -115,14 +116,15 @@ const CONTACT = `  // contact with the board, paddling bow V-ripples, and shade 
       float sideGap=abs(b.z)-railAt(clamp(b.x,-uBD.x,uBD.x));
       float hFade=ss(.34,.04,abs(b.y));
       if(uPaddle.x>.02&&dx>-.48&&dx<3.2&&abs(b.z)<2.4){
-        float vLine=sideGap-max(0.,dx)*.34;
-        float vEnv=ss(-.05,.04,sideGap)*exp(-max(0.,sideGap)*1.45)*exp(-max(0.,dx)*.72)*ss(-.32,.04,dx)*hFade;
-        float vSlope=(cos(vLine*32.-uT*9.5)*.62+cos(vLine*58.-uT*14.0)*.38)*vEnv*uPaddle.x*(.28+.16*uPaddle.z);
+        float vDist=sideGap-max(0.,dx)*.32;
+        float vPhase=sideGap*30.+max(0.,dx)*16.-uT*10.5;
+        float vEnv=ss(-.05,.04,sideGap)*exp(-abs(vDist)*1.85)*exp(-max(0.,dx)*.70)*ss(-.32,.04,dx)*hFade;
+        float vSlope=(cos(vPhase)*.62+cos(vPhase*1.82-uT*3.5)*.38)*vEnv*uPaddle.x*(.28+.16*uPaddle.z);
         // Subtle push ripple right in front of the nose as it cuts/bobs through the surface
         float rBow=length(vec2(dx*1.45,b.z));
         float bowEnv=exp(-rBow*4.4)*ss(.10,-.04,dx)*hFade*uPaddle.x*(.24+.26*uPaddle.z);
         float bowSlope=cos(rBow*40.-uT*10.5)*bowEnv;
-        N=normalize(N-(bSide*sign(b.z)-bFwd*.34)*vSlope-bFwd*bowSlope);
+        N=normalize(N-(bSide*sign(b.z)+bFwd*.32)*vSlope-bFwd*bowSlope);
         // Delicate frothy meniscus right where the nose rails kiss the water
         float bowKiss=ss(.085,.006,abs(sideGap-.012))*ss(.28,.96,alongHull)*ss(1.06,.95,alongHull)*hFade*uPaddle.x*(.22+.32*uPaddle.z);
         wash=max(wash,bowKiss*(.55+.45*n2.z));
