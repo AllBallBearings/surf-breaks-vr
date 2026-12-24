@@ -41,3 +41,13 @@ float bathy(vec2 q){float n=sin(q.x*.05+1.3)*sin(q.y*.043)+.5*sin(q.x*.13+q.y*.0
   float d=uReef.x+n*.35*min(1.,uReef.x*.5);d=mix(d,uReef.y+n*.5,ss(150.,300.,q.x));d=mix(d,26.,ss(-18.,-75.,q.x+n*5.));
   float ch=q.y*uReef.w-uReef.z;return mix(d,15.,ss(-5.,50.,ch+n*6.)*ss(330.,220.,q.x));}
 `;
+// Playback of the baked fluid simulation (tools/bake-fluid.c): a lip lands, the water rebounds, and it settles into a rolling bore.
+// The first SIM_A slices follow the time since the lip touched down at this z; the rest is a loop of the bore.
+export const SIM = { x0: .3, x1: 2.9, w: 1.5, hMax: 1.6, A: 64, N: 124, dt: .0625, t0: .45, hit: .47, lead: .9 };
+export const SPLASH = `
+uniform highp sampler3D tSim; uniform vec4 uW3[${NW}]; // sim time per wave height travelled, loop clock, 0, 0
+float simAge(int i,float z){return ${f(.47)}-(${f(.9)}+(z-uW0[i].y)*uW0[i].w/uW0[i].z)*uW3[i].x;}
+float loopL(int i){return 64.+fract(uW3[i].y/3.75)*60.;}
+float simV(float x,float zs,float l){return textureLod(tSim,vec3((x-.3)/2.6,zs,(l+.5)/125.),0.).r*1.6;}
+float simH(int i,float x,float z){float zs=z*uW0[i].w/(uW0[i].z*1.5),t=(simAge(i,z)-.45)*16.,b=ss(50.,63.,t),h=0.;if(b<1.)h=simV(x,zs,clamp(t,0.,63.))*(1.-b)*step(0.,t+1.);if(b>0.)h+=simV(x,zs,loopL(i))*b;return h;}
+`;

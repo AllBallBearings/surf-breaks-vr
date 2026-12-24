@@ -23,55 +23,6 @@ static void wor(float x,float y,int P,int s,float*F1,float*F2,int*id){int X=floo
 static void save(const char*n,void*d,size_t s){FILE*f=fopen(n,"wb");fwrite(d,1,s,f);fclose(f);}
 static inline uint8_t enc(float x){x=cl(x,0,1);x=x<.0031308f?12.92f*x:1.055f*powf(x,1/2.4f)-.055f;return x*255+.5f;}
 
-/* ---------- foam ---------- */
-static void foam(){int N=1024;uint8_t*o=malloc(N*N*3);
-#pragma omp parallel for
- for(int j=0;j<N;j++)for(int i=0;i<N;i++){float x=(float)i/N,y=(float)j/N;float a,b;int id;
-  float wx=fbm(x*6,y*6,6,4,11)*.09f+fbm(x*24,y*24,24,2,71)*.012f,wy=fbm(x*6,y*6,6,4,31)*.09f+fbm(x*24,y*24,24,2,91)*.012f;
-  wor((x+wx)*7,(y+wy)*7,7,3,&a,&b,&id);float e1=b-a;wor((x+wx)*18,(y+wy)*18,18,5,&a,&b,&id);float e2=b-a;wor((x+wx*.7f)*47,(y+wy*.7f)*47,47,9,&a,&b,&id);float e3=b-a;
-  float lace=1-(.5f*powf(cl(e1*1.5f,0,1),.6f)+.32f*powf(cl(e2*1.5f,0,1),.6f)+.18f*powf(cl(e3*1.5f,0,1),.6f));
-  lace=cl(lace*1.05f+.55f*fbm(x*5,y*5,5,4,51),0,1);
-  float bil=0,am=.5;for(int k=0;k<6;k++){float f=5<<k;bil+=am*fabsf(gn((x+wx*.5f)*f,(y+wy*.5f)*f,f,200+k));am*=.55f;}
-  float dense=cl(1.15f-1.5f*bil,0,1);
-  wor(x*110,y*110,110,15,&a,&b,&id);float bub=cl(1.1f-a*1.3f,0,1)*(.5f+.5f*h3(id,2,2));
-  uint8_t*q=o+3*(j*N+i);q[0]=lace*255;q[1]=dense*255;q[2]=bub*255;}
- save("foam.raw",o,N*N*3);free(o);}
-
-/* ---------- reef ---------- */
-static void reef(){int N=2048;float S=20;float*ht=malloc(4*N*N),*hb=malloc(4*N*N);V*al=malloc(sizeof(V)*N*N);
-#pragma omp parallel for
- for(int j=0;j<N;j++)for(int i=0;i<N;i++){float x=(float)i/N,y=(float)j/N;float n=fbm(x*4,y*4,4,6,1),r=ridg(x*9,y*9,9,5,21),f=fbm(x*64,y*64,64,4,41);
-  float h=.12f+.35f*n+.25f*r+.03f*f;float sand=ss(.12f,-.02f,h+.02f*f);h=mix(h,.02f+.012f*sinf(90*(y+.03f*fbm(x*8,y*8,8,3,5)))*0.6f,sand);
-  float t=fbm(x*22,y*22,22,5,61);V rock=mixv(v(.17,.13,.085),v(.30,.25,.16),ss(-.4,.5,t));rock=mixv(rock,v(.24,.15,.17),ss(.15,.5,fbm(x*13,y*13,13,4,77))*.6f);rock=mixv(rock,v(.12,.14,.06),ss(.1,.5,fbm(x*17,y*17,17,4,97))*.7f);
-  V sa=mul(v(.62,.56,.44),.85f+.3f*f);ht[j*N+i]=h;al[j*N+i]=mixv(rock,sa,sand);}
- int NC=2100;
- V pal[10]={{.34,.24,.10},{.27,.20,.10},{.42,.30,.13},{.30,.17,.24},{.20,.22,.34},{.46,.22,.22},{.36,.33,.13},{.22,.27,.14},{.50,.38,.20},{.33,.22,.32}};
- for(int c=0;c<NC;c++){float cx=h3(c,1,9)*S,cy=h3(c,2,9)*S;int ci=cx/S*N,cj=cy/S*N;float base=ht[(cj%N)*N+ci%N];float clump=fbm(cx/S*5,cy/S*5,5,3,301);if(clump<-.12f&&h3(c,8,9)<.8f)continue;if(base<.05f&&h3(c,3,9)<.85f)continue;
-  int ty=h3(c,4,9)*5;float R=.12f+.75f*powf(h3(c,5,9),3.f);if(ty==1)R=.3f+.55f*h3(c,5,9);V col=pal[(int)(h3(c,6,9)*10)];col=mul(col,.75f+.5f*h3(c,7,9));base=cl(base,.02,.5);
-  int rp=R*1.35f/S*N+2;
-#pragma omp parallel for
-  for(int dj=-rp;dj<=rp;dj++)for(int di=-rp;di<=rp;di++){float dx=di*S/N,dy=dj*S/N;float X=(cx+dx)/S,Y=(cy+dy)/S;float rr=sqrtf(dx*dx+dy*dy)/R*(1+.35f*fbm(X*40,Y*40,4096,3,c));if(rr>1.15f)continue;float h=-1;V k=col;float a,b;int id;
-   if(ty==0){float w1=fbm(X*150,Y*150,4096,3,c+9);float g=sinf(26*w1+ (dx+dy)*20);if(rr<1){h=sqrtf(1-rr*rr)*R*.75f+.012f*g;k=mul(col,.75f+.35f*ss(-.6,.6,g));}}
-   else if(ty==1){float th=atan2f(dy,dx);wor(X*330,Y*330,8192,c,&a,&b,&id);float br=1-a;float edge=.92f+.1f*sinf(th*17+c)*h3((int)(th*8+30),c,4);if(rr<edge){h=.22f+.12f*rr+.03f*br;k=mixv(mul(col,.55f+.7f*br),v(.62,.55,.46),ss(.8,.98,rr/edge)*.7f);}}
-   else if(ty==2){wor(X*170,Y*170,4096,c,&a,&b,&id);float s=cl(1-a*1.7f,0,1);if(rr<1&&s>.0f){h=(.1f+.3f*s)*(1-.5f*rr*rr)*cl(R*2.5f,.5,1.2);k=mixv(mul(col,.35f+.8f*s),v(.72,.66,.60),ss(.68,.95,s)*.75f);}}
-   else if(ty==3){wor(X*90,Y*90,4096,c,&a,&b,&id);float s=cl(1-a*1.1f,0,1);if(rr<1){h=sqrtf(1-rr*rr)*R*.8f*(.8f+.3f*s);float f=fbm(X*900,Y*900,65536,2,c);k=mul(col,.85f+.35f*f+.2f*s);}}
-   else{wor(X*260,Y*260,8192,c,&a,&b,&id);float s=cl(1-a*1.35f,0,1);if(rr<1){h=(.4f+.6f*sqrtf(1-rr*rr))*R*.7f*(.35f+.65f*sqrtf(s));k=mul(col,.4f+.85f*s);k=mixv(k,v(.65,.5,.48),ss(.7,1,s)*.35f);}}
-   if(h<0)continue;h+=base*.8f;int q=md(cj+dj,N)*N+md(ci+di,N);if(h>ht[q]){ht[q]=h;al[q]=k;}}}
- /* AO via multi-scale blur difference, and light */
- float*ao=malloc(4*N*N);for(int i=0;i<N*N;i++)ao[i]=0;int rad[3]={4,14,44};float wt[3]={5.f,2.6f,1.3f};float*t=malloc(4*N*N);
- for(int k=0;k<3;k++){int r=rad[k];memcpy(hb,ht,4*N*N);for(int it=0;it<2;it++){
-#pragma omp parallel for
-  for(int j=0;j<N;j++){float s=0;for(int i=-r;i<=r;i++)s+=hb[j*N+md(i,N)];for(int i=0;i<N;i++){t[j*N+i]=s/(2*r+1);s+=hb[j*N+md(i+r+1,N)]-hb[j*N+md(i-r,N)];}}
-#pragma omp parallel for
-  for(int i=0;i<N;i++){float s=0;for(int j=-r;j<=r;j++)s+=t[md(j,N)*N+i];for(int j=0;j<N;j++){hb[j*N+i]=s/(2*r+1);s+=t[md(j+r+1,N)*N+i]-t[md(j-r,N)*N+i];}}}
-  for(int i=0;i<N*N;i++)ao[i]+=wt[k]*fmaxf(0,hb[i]-ht[i]);}
- uint8_t*o=malloc(N*N*4);V L=norm(v(.45,.8,.35));
-#pragma omp parallel for
- for(int j=0;j<N;j++)for(int i=0;i<N;i++){int q=j*N+i;float e=S/N;float gx=(ht[j*N+md(i+1,N)]-ht[j*N+md(i-1,N)])/(2*e),gy=(ht[md(j+1,N)*N+i]-ht[md(j-1,N)*N+i])/(2*e);V n=norm(v(-gx*.8f,1,-gy*.8f));
-  float sh=1;for(int s=2;s<40;s+=3){float hh=ht[md(j+(int)(s*.45f),N)*N+md(i+(int)(s*.55f),N)]-ht[q]-s*e*1.25f;sh=fminf(sh,1-ss(0,.05,hh));}
-  float l=(.35f+.85f*fmaxf(0,dot(n,L))*(.35f+.65f*sh))*expf(-ao[q]*1.6f);V c=mul(mixv(al[q],mul(v(.95,.75,.5),dot(al[q],v(.33,.4,.27))),.38f),l*1.1f);o[4*q]=enc(c.x);o[4*q+1]=enc(c.y);o[4*q+2]=enc(c.z);o[4*q+3]=cl(ht[q]/.9f,0,1)*255;}
- save("reef.raw",o,N*N*4);}
-
 /* ---------- atmosphere + clouds ---------- */
 #define ER 6360e3f
 static V BR={5.8e-6,13.5e-6,33.1e-6};static float BM=6e-6f;
@@ -114,7 +65,7 @@ static void sky(const char*nm,float saz,float sel,float cov,float expo){int W=40
 
 /* ---------- mountains ---------- */
 #define MN 1024
-static float KE=.05f;static float*hf;static float CELL=11;
+static float KE=.05f;static float*hf,*AR;static float CELL=11;
 static void erode(float maxU,int style){int n=MN*MN;hf=malloc(4*n);int*rec=malloc(4*n),*cnt=malloc(4*n),*st=malloc(4*n),*dl=malloc(4*(n+1)),*D=malloc(4*n);float*A=malloc(4*n),*U=malloc(4*n);
  for(int j=0;j<MN;j++)for(int i=0;i<MN;i++){float x=(float)i/MN,y=(float)j/MN;/*x inland,y along coast*/float coast=.05f+.035f*gn(y*7,.5,64,3)+.012f*gn(y*23,.5,64,4);float inl=x-coast;float ax=style?.75f:.42f;
   float bump=expf(-powf((x-ax-.08f*gn(y*3,2.5,64,9))/(style?.4f:.24f),2));float al=.55f+.6f*fbm(y*4,x*2,64,3,13);U[j*MN+i]=inl<0.02f?0:ss(0.02,.13,inl)*ss(.01,.12,y)*ss(.99,.88,y)*bump*cl(al,.15,1.3)*maxU*(.85f+.3f*h3(i/3,j/3,55))*mix(.22f,1.35f,ss(.12f,.75f,ridg(y*(style?9:7)+.5f*gn(x*4,y*4,64,71),x*2.2f,64,3,61)));hf[j*MN+i]=inl<.02f?0:(3+8*h3(i,j,1)+60*bump);}
@@ -123,13 +74,13 @@ static void erode(float maxU,int style){int n=MN*MN;hf=malloc(4*n);int*rec=mallo
   for(int j=1;j<MN-1;j++)for(int i=1;i<MN-1;i++){int q=j*MN+i;if(U[q]<=0){continue;}float bs=0;for(int b=-1;b<2;b++)for(int a=-1;a<2;a++){if(!a&&!b)continue;int r=(j+b)*MN+i+a;float s=(hf[q]-hf[r])/((a&&b)?1.414f:1);if(s>bs){bs=s;rec[q]=r;}}}
   for(int i=0;i<n;i++)if(rec[i]!=i)cnt[rec[i]]++;int p=0;dl[0]=0;for(int i=0;i<n;i++)dl[i+1]=dl[i]+cnt[i];for(int i=0;i<n;i++)cnt[i]=0;for(int i=0;i<n;i++)if(rec[i]!=i)D[dl[rec[i]]+cnt[rec[i]]++]=i;
   for(int i=0;i<n;i++)if(rec[i]==i){int s0=p;st[p++]=i;for(int k=s0;k<p;k++)for(int m=dl[st[k]];m<dl[st[k]+1];m++)st[p++]=D[m];}
-  for(int i=0;i<n;i++)A[i]=CELL*CELL;for(int k=n-1;k>=0;k--){int i=st[k];if(rec[i]!=i)A[rec[i]]+=A[i];}
+  AR=A;for(int i=0;i<n;i++)A[i]=CELL*CELL;for(int k=n-1;k>=0;k--){int i=st[k];if(rec[i]!=i)A[rec[i]]+=A[i];}
   float dt=1;for(int k=0;k<n;k++){int i=st[k];if(U[i]<=0)continue;hf[i]+=U[i]*dt;if(rec[i]!=i){int dx=abs(i%MN-rec[i]%MN)+abs(i/MN-rec[i]/MN);float L=CELL*(dx==2?1.414f:1);float F=KE*dt*powf(A[i],.47f)/L;hf[i]=(hf[i]+F*hf[rec[i]])/(1+F);}}
   /*hillslope diffusion*/{static float*T=0;if(!T)T=malloc(4*n);for(int j=1;j<MN-1;j++)for(int i=1;i<MN-1;i++){int q=j*MN+i;T[q]=U[q]<=0?hf[q]:hf[q]+(style?.12f:.085f)*(hf[q-1]+hf[q+1]+hf[q-MN]+hf[q+MN]-4*hf[q]);}for(int j=1;j<MN-1;j++)memcpy(hf+j*MN+1,T+j*MN+1,4*(MN-2));}/*thermal limit*/for(int k=0;k<n;k++){int i=st[k];if(rec[i]!=i){float mx=CELL*(style?1.1f:2.3f);if(hf[i]>hf[rec[i]]+mx)hf[i]=hf[rec[i]]+mx;}}}
  float*t=malloc(4*n);for(int k=0;k<1;k++){for(int j=1;j<MN-1;j++)for(int i=1;i<MN-1;i++){int q=j*MN+i;t[q]=.5f*hf[q]+.125f*(hf[q-1]+hf[q+1]+hf[q-MN]+hf[q+MN]);}for(int j=1;j<MN-1;j++)for(int i=1;i<MN-1;i++)hf[j*MN+i]=t[j*MN+i];}
  float m=0;for(int i=0;i<n;i++){if(i%MN<3||i%MN>MN-4||i/MN<3||i/MN>MN-4)hf[i]=0;m=fmaxf(m,hf[i]);}printf("peak %.0f m\n",m);}
 static float hs(float x,float z){float u=x/CELL,w=z/CELL+MN/2;if(u<0||w<0||u>=MN-2||w>=MN-2)return 0;int i=u,j=w;float a=u-i,b=w-j;float*q=hf+j*MN+i;return mix(mix(q[0],q[1],a),mix(q[MN],q[MN+1],a),b);}
-static void pano(const char*nm,float saz,float sel,V hor,V sun,V amb,int style,float d0){int W=4096,Hh=640,SS=3;float A0=-105*M_PI/180,A1=105*M_PI/180,E1=(style?13:25)*M_PI/180;saz*=M_PI/180;sel*=M_PI/180;V L=v(cosf(sel)*cosf(saz),sinf(sel),cosf(sel)*sinf(saz));
+static void pano(const char*nm,float saz,float sel,V hor,V sun,V amb,int style,float d0){int W=6144,Hh=960,SS=2;float A0=-105*M_PI/180,A1=105*M_PI/180,E1=(style?13:25)*M_PI/180;saz*=M_PI/180;sel*=M_PI/180;V L=v(cosf(sel)*cosf(saz),sinf(sel),cosf(sel)*sinf(saz));
  float*shd=malloc(4*MN*MN),*aoM=malloc(4*MN*MN);
 #pragma omp parallel for
  for(int j=0;j<MN;j++)for(int i=0;i<MN;i++){float h=hf[j*MN+i],x=i*CELL,z=(j-MN/2)*CELL,s=1;for(float t=15;t<4000;t*=1.09f){float dh=hs(x+L.x*t,z+L.z*t)-(h+3+L.y*t);s=fminf(s,1-ss(0,t*.03f+4,dh));if(s<=0)break;}shd[j*MN+i]=s;float a=0;for(int k=0;k<8;k++){float an=k*.785f,m=0;for(float t=20;t<500;t*=1.5f)m=fmaxf(m,(hs(x+cosf(an)*t,z+sinf(an)*t)-h)/t);a+=1-m/sqrtf(1+m*m);}aoM[j*MN+i]=a/8;}
@@ -137,24 +88,24 @@ static void pano(const char*nm,float saz,float sel,V hor,V sun,V amb,int style,f
 #pragma omp parallel for schedule(dynamic,8)
  for(int i=0;i<W;i++)for(int k=0;k<SS;k++){float az=A0+(A1-A0)*(i+(k+.5f)/SS)/W;float ca=cosf(az),sa=sinf(az);float top=-.002f;int pj=0;
   for(float t=d0+30;t<d0+11000;t+=2.0f+t*.0009f){float x=ca*t-d0,z=sa*t;if(x<0)continue;float h=hs(x,z);if(h<=.5f)continue;
-   float can=fbm(x/14,z/14,1<<20,4,900);float hh=h+can*9*ss(2,40,h);float e=atanf((hh-2)/t);if(e<=top)continue;int j1=e/E1*Hh;if(j1>=Hh)j1=Hh-1;if(j1<pj){top=e;continue;}
+   float f1,f2;int tid;wor(x/13,z/13,1<<20,911,&f1,&f2,&tid);float cr=sqrtf(cl(1-f1*f1*1.5f,0,1)),tr=h3(tid,3,5);float can=cr*(.35f+.75f*tr)-.35f+.35f*fbm(x/5,z/5,1<<20,2,900);float hh=h+can*10*ss(2,40,h);float e=atanf((hh-2)/t);if(e<=top)continue;int j1=e/E1*Hh;if(j1>=Hh)j1=Hh-1;if(j1<pj){top=e;continue;}
    float dd=CELL*.8f;float gx=(hs(x+dd,z)-hs(x-dd,z))/(2*dd),gz=(hs(x,z+dd)-hs(x,z-dd))/(2*dd);float slope=sqrtf(gx*gx+gz*gz);
-   float c2=fbm((x+4)/14,z/14,1<<20,4,900),c3=fbm(x/14,(z+4)/14,1<<20,4,900);V n=norm(v(-gx-(c2-can)*2.f,1,-gz-(c3-can)*2.f));
+   float q1,q2;int ti;wor((x+3)/13,z/13,1<<20,911,&q1,&q2,&ti);float c2=sqrtf(cl(1-q1*q1*1.5f,0,1));wor(x/13,(z+3)/13,1<<20,911,&q1,&q2,&ti);float c3=sqrtf(cl(1-q1*q1*1.5f,0,1));float nf=ss(9000,2500,t)*1.5f+.35f;float jx=fbm(x/3,z/3,1<<20,2,990)*.8f,jz=fbm(x/3+40,z/3,1<<20,2,991)*.8f;V n=norm(v(-gx-(c2-cr)*nf+jx*nf,1,-gz-(c3-cr)*nf+jz*nf));
    int mi=cl(x/CELL,0,MN-1),mj=cl(z/CELL+MN/2,0,MN-1);float s=shd[mj*MN+mi],ao=aoM[mj*MN+mi];
-   float va=fbm(x/160,z/160,4096,4,950);V g1=style?v(.045,.068,.024):v(.036,.070,.018),g2=style?v(.09,.108,.038):v(.075,.115,.03);V alb=mixv(g1,g2,ss(-.35,.45,va+can*.5f));alb=mul(alb,.75f+.7f*cl(can+.4f,0,1));
-   float rk=ss(style?1.2:2.0,style?2.0:3.3,slope+va*.7f+can*.4f);alb=mixv(alb,style?v(.13,.08,.05):v(.055,.048,.038),rk*.8f);
-   float nl=fmaxf(0,dot(n,L));V c=mulv(alb,add(mul(sun,nl*s*1.25f),mul(amb,(.45f+.55f*n.y)*ao*1.15f)));
+   float va=fbm(x/160,z/160,4096,4,950);V g1=style?v(.045,.068,.024):v(.036,.070,.018),g2=style?v(.09,.108,.038):v(.075,.115,.03);V alb=mixv(g1,g2,ss(-.35,.45,va+can*.5f));alb=mul(alb,(.55f+.65f*cr)*(.72f+.6f*tr));alb=mixv(alb,style?v(.085,.105,.03):v(.105,.135,.03),ss(.72f,.95f,tr)*.7f);alb=mixv(alb,v(.03,.058,.022),ss(.28f,.05f,tr)*.7f);alb=mixv(alb,v(.12,.075,.04),ss(.42f,.62f,va)*ss(.6,1.4,slope)*(style?.25f:.45f));
+   float rk=ss(style?1.2:2.0,style?2.0:3.3,slope+va*.8f+can*.4f);float str=.65f+.7f*cl(fbm((x*.7f+z)/9,h/70,1<<20,4,960)+.5f,0,1);alb=mixv(alb,mul(style?v(.14,.085,.052):v(.075,.062,.048),str),rk*.86f);int wi=(int)cl(z/CELL+MN/2,2,MN-3)*MN+(int)cl(x/CELL,2,MN-3);float fall=0;if(!style){float am=AR[wi],dr=fabsf(x/CELL-(int)(x/CELL)-.5f)+fabsf(z/CELL-(int)(z/CELL)-.5f);fall=ss(9e4f,2.2e5f,am)*ss(1.1f,1.9f,slope)*ss(.75f,.35f,dr);}
+   float nl=fmaxf(0,dot(n,L)*.88f+.12f);float back=powf(cl(-(ca*L.x+sa*L.z)*-1.f,0,1),2);V c=mulv(alb,add(mul(sun,nl*s*1.55f),mul(amb,(.42f+.58f*n.y)*ao*ao*1.75f)));c=add(c,mulv(mul(v(.10,.14,.02),s*cr*back*.35f),sun));c=mixv(c,add(mul(sun,.30f*s),mul(amb,.8f)),fall*.85f);
    float fo=1-expf(-t/(style?12000.f:10500.f));c=mixv(c,mul(hor,.86f),fo);
-   float cw=0;if(0){cw=ss(850,1500,h+280*fbm(x/900,z/900,4096,4,33))*ss(-.15,.45,fbm(x/500+h/300,z/500,4096,5,44)+.05f);c=mixv(c,mul(add(mul(sun,.5f),mul(amb,.9f)),1.f),cw*.85f);}
+   float vfog=ss(320,20,h)*ss(.4f,.9f,1-ao)*.5f+.10f*ss(200,0,h);c=mixv(c,mul(hor,.80f),vfog*.45f);float cw=0;if(0){cw=ss(850,1500,h+280*fbm(x/900,z/900,4096,4,33))*ss(-.15,.45,fbm(x/500+h/300,z/500,4096,5,44)+.05f);c=mixv(c,mul(add(mul(sun,.5f),mul(amb,.9f)),1.f),cw*.85f);}
    for(int j=pj;j<=j1;j++){float*q=acc+4*(j*W+i);q[0]+=c.x;q[1]+=c.y;q[2]+=c.z;q[3]+=1;}pj=j1+1;top=e;if(pj>=Hh)break;}}
  uint8_t*o=malloc(W*Hh*4);
 #pragma omp parallel for
  for(int j=0;j<Hh;j++)for(int i=0;i<W;i++){float*q=acc+4*(j*W+i);uint8_t*r=o+4*((Hh-1-j)*W+i);float a=q[3]/SS;float s=a>0?1/q[3]:0;V c=v(q[0]*s,q[1]*s,q[2]*s);if(a==0)c=mul(hor,.6f);
-  if(!style){ /* cloud caught on the summits, drawn in front of ridge and sky */ float x=i/210.f,y=j/95.f;float wx=.5f*fbm(x*1.3f+7,y*1.3f,4096,3,610);float n=fbm(x+wx,y*1.1f,4096,6,620),n2=fbm(x+wx+.10f*L.z,y*1.1f+.16f,4096,6,620);float band=ss(215,330,j+70*gn(x*.7f,3,4096,630))*ss(560,400,j)*ss(250,900,i)*ss(3850,3200,i);float d=ss(.02,.42,n+.52f*band-.30f)*band;float li=cl(.62f+1.1f*(n-n2),.25,1.15);V k=mixv(add(mul(sun,.40f*li),mul(amb,.8f)),mul(hor,.9f),.25f);float A2=d*.93f;float na=A2+a*(1-A2);if(na>0)c=mul(add(mul(k,A2),mul(c,a*(1-A2))),1/na);a=na;}
+  if(!style){ /* cloud caught on the summits, drawn in front of ridge and sky */ float x=i/315.f,y=j/142.f;float wx=.5f*fbm(x*1.3f+7,y*1.3f,4096,3,610);float n=fbm(x+wx,y*1.1f,4096,6,620),n2=fbm(x+wx+.10f*L.z,y*1.1f+.16f,4096,6,620);float band=ss(322,495,j+105*gn(x*.7f,3,4096,630))*ss(840,600,j)*ss(375,1350,i)*ss(5775,4800,i);float d=ss(.02,.42,n+.52f*band-.30f)*band;float li=cl(.62f+1.1f*(n-n2),.25,1.15);V k=mixv(add(mul(sun,.40f*li),mul(amb,.8f)),mul(hor,.9f),.25f);float A2=d*.93f;float na=A2+a*(1-A2);if(na>0)c=mul(add(mul(k,A2),mul(c,a*(1-A2))),1/na);a=na;}
   r[0]=enc(c.x/2);r[1]=enc(c.y/2);r[2]=enc(c.z/2);r[3]=a*255;}
  char b[99];sprintf(b,"%s.raw",nm);save(b,o,W*Hh*4);}
-int main(int c,char**a){int only=c>1?atoi(a[1]):0;if(!only||only==3){foam();reef();}mkvol();
+int main(int c,char**a){int only=c>1?atoi(a[1]):0;mkvol();
  // azimuth: 0 = toward shore (+x), 90 = +z (surfer's right), 180 = out to sea
- if(!only||only==1){sky("sky_tahiti",-128,41,.40,1.12);sky("sky_oahu",150,17,.38,1.3);}
- if(!only||only==2){erode(24,0);pano("mtn_tahiti",-128,41,v(.55,.66,.80),v(2.4,2.2,1.9),v(.22,.36,.62),0,900);free(hf);
- erode(6,1);pano("mtn_oahu",150,17,v(.85,.72,.62),v(2.2,1.6,1.05),v(.34,.42,.56),1,900);}return 0;}
+ if(!only||only==1){sky("sky_tahiti",-98,36,.40,1.12);sky("sky_oahu",80,21,.38,1.25);}
+ if(!only||only==2){erode(24,0);pano("mtn_tahiti",-98,36,v(.55,.66,.80),v(2.4,2.2,1.9),v(.22,.36,.62),0,900);free(hf);
+ erode(6,1);pano("mtn_oahu",80,21,v(.70,.76,.84),v(1.75,1.45,1.05),v(.36,.46,.60),1,900);}return 0;}

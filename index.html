@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Hava'e: surf Teahupo'o in VR</title>
+<title>Surf Breaks VR</title>
 <meta name="description" content="First-person big-wave surfing for Meta Quest, in the browser. Paddle with your arms, stand up, and get barrelled at Teahupo'o.">
 <link rel="icon" href="data:,">
 <style>
@@ -38,7 +38,7 @@ details{color:#d4e4e1}summary{cursor:pointer;min-height:32px}dl{display:grid;gri
 <canvas id="c" aria-label="Live view of the surf"></canvas>
 <div id="load"><p>Waiting for the swell</p><div id="bar"><i></i></div></div>
 <main id="ui" class="off">
-  <h1>Hava'e</h1>
+  <h1>Surf Breaks VR</h1>
   <p>Sit in the lineup at Teahupo'o. Paddle with your own arms, get to your feet, and pull in.</p>
   <div class="go"><button id="vr" type="button">Surf in VR</button><button id="flat" type="button">Play on this screen</button></div>
   <p id="note" role="status"></p>
@@ -47,8 +47,9 @@ details{color:#d4e4e1}summary{cursor:pointer;min-height:32px}dl{display:grid;gri
   <fieldset><legend>Direction</legend><div class="row" id="o-dir"></div></fieldset>
   <fieldset><legend>Help</legend><div class="row" id="o-assist"></div></fieldset>
   <div class="two"><fieldset><legend>Stance</legend><div class="row" id="o-stance"></div></fieldset><fieldset><legend>Comfort vignette</legend><div class="row" id="o-comfort"></div></fieldset></div>
-  <div class="two"><fieldset><legend>Headset picture</legend><div class="row" id="o-sharp"></div></fieldset><fieldset><legend>Skin tone</legend><div class="row" id="o-skin"></div></fieldset></div>
-  <details><summary>How to surf</summary><dl><dt>Paddle</dt><dd>Reach forward, pull back past your hips. Lie down for real if you have the space.</dd><dt>Stand</dt><dd>Push up and rise fast, or press A or X.</dd><dt>Turn</dt><dd>Lean your body toward the beach or the wave, or use a thumbstick.</dd><dt>Stall</dt><dd>Drag a hand in the wall, or squeeze a grip. The lip catches up to you.</dd><dt>Pump</dt><dd>Crouch, then extend.</dd><dt>Menu</dt><dd>B or Y. Click a stick to recentre.</dd><dt>Keyboard</dt><dd>W paddle, Space stand, A and D lean, S crouch, C stall, drag to look.</dd></dl></details>
+  <div class="two"><fieldset><legend>Headset picture</legend><div class="row" id="o-sharp"></div></fieldset><fieldset><legend>Wipeouts in VR</legend><div class="row" id="o-tumble"></div></fieldset></div>
+  <fieldset><legend>Skin tone</legend><div class="row" id="o-skin"></div></fieldset>
+  <details><summary>How to surf</summary><dl><dt>Paddle</dt><dd>Reach forward, pull back past your hips. Lie down for real if you have the space.</dd><dt>Stand</dt><dd>Push up and rise fast, or press A or X.</dd><dt>Turn</dt><dd>Tilt your arms like wings, shift your weight, or use a thumbstick. Toward the beach drops you down the face; toward the wave climbs it.</dd><dt>Speed up</dt><dd>Weight forward, or stick forward. You run out ahead of the lip.</dd><dt>Pull back</dt><dd>Weight back, stick back, or drag a hand in the wall. The barrel comes over you.</dd><dt>Pump</dt><dd>Crouch, then extend.</dd><dt>Wipe out</dt><dd>Paddle for the surface once the water lets go. A, X or Space skips it.</dd><dt>Menu</dt><dd>B or Y. Click a stick to recentre.</dd><dt>Keyboard</dt><dd>W paddles, then drives. Space stands. A and D carve, C stalls, S crouches. Drag to look.</dd></dl></details>
 </main>
 <div id="say" role="status"></div>
 <button id="quit" type="button">Leave the water</button>

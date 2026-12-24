@@ -1,47 +1,87 @@
-// Lip feathering, impact explosions, tumbling whitewater and barrel spit: thousands of births a second, all computed on the GPU.
+// Spray. The lip's impact and the bore replay droplets from the baked fluid simulation; the veil off the crest, drops torn from the lip
+// and the spit are placed on the GPU from the wave itself. Every sprite is lit from the real sun direction.
 import * as THREE from 'three';
-import { COMMON, WAVE } from './glsl.js';
+import { COMMON, WAVE, SPLASH, SIM } from './glsl.js';
 const quad = (n, extra) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); for (const k in extra) g.setAttribute(k, extra[k]); g.instanceCount = n; return g; };
-const FS = `uniform sampler2D tSpray; uniform vec3 uSunCol,uHor,uZen; varying vec2 vUv; varying float vA,vL;
-void main(){float a=min(.92,texture2D(tSpray,vUv).r*vA*2.1); if(a<.004)discard; vec3 c=vec3(.93,.95,.97)*(uSunCol*.56*vL+mix(uHor,uZen,.5)*.80); gl_FragColor=vec4(c,a);
+// atlas: 8x8 cells. books 0 burst, 1 sheet, 2 mist, 3 droplets; 16 frames each. RGB = light from above, right, left. A = density
+const BOOK = `varying vec4 vUv; varying vec4 vK; varying vec4 vS;
+vec2 cellUV(float book,float f,vec2 q){f=clamp(f,0.,15.);float r=book*2.+floor(f/8.),c=mod(f,8.);return (vec2(c,7.-r)+clamp(q*.5+.5,.02,.98))*.125;}
+void frames(float book,float k,vec2 q,float flip){float f=k*15.,a=floor(f);if(flip<0.)q.x=-q.x;vUv=vec4(cellUV(book,a,q),cellUV(book,a+1.,q));vK.y=f-a;vec3 s=(viewMatrix*vec4(uSunDir,0.)).xyz;float r=max(s.x*flip,0.),l=max(-s.x*flip,0.);vS=vec4(max(s.y,0.),r,l,s.z);}`;
+const FS = `uniform sampler2D tSplash; uniform vec3 uSunCol,uHor,uZen; varying vec4 vUv; varying vec4 vK; varying vec4 vS; // vK: alpha, frame blend, shade, softness
+void main(){vec4 t=mix(texture2D(tSplash,vUv.xy),texture2D(tSplash,vUv.zw),vK.y);float a=t.a*vK.x;if(a<.006)discard;
+  float back=max(-vS.w,0.),front=max(vS.w,0.);float L=vS.x*t.r+vS.y*t.g+vS.z*t.b+front*.62+back*(.30+1.15*(1.-t.a));float occ=.36+.64*(t.r*.5+t.g*.25+t.b*.25);
+  vec3 c=vec3(.95,.97,.985)*(uSunCol*L*.29*vK.z+mix(uHor,uZen,.45)*.56*occ*(.6+.4*vK.z));c*=mix(vec3(.62,.82,.88),vec3(1.),smoothstep(.10,.75,t.r*.6+t.g*.2+t.b*.2+back*.25));gl_FragColor=vec4(c,min(a,.96));
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`;
-const BILL = `vec2 q=position.xy; float ca=cos(rot),sa=sin(rot); vec2 bo=vec2(q.x*ca-q.y*sa,q.x*sa+q.y*ca)*size; vec4 mv=viewMatrix*vec4(P,1.); float nearF=ss(.5,2.2,-mv.z-size*.3); mv.xy+=bo; mv.z+=size*.35; vA=al*nearF; gl_Position=nearF>0.?projectionMatrix*mv:vec4(2.,2.,2.,1.); vUv=(q*.5+.5+cell)*.5;`;
 export class WaveSpray {
-  constructor(U, n = 460) {
-    const id = new Float32Array(n); for (let i = 0; i < n; i++) id[i] = i; this.n = n;
+  constructor(U, n = 150) {
+    const id = new Float32Array(n); for (let i = 0; i < n; i++) id[i] = (i * 0.6180339887) % 1; this.n = n; // shuffled, so thinning the count thins every kind equally
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, uHero: { value: 0 }, uAmt: { value: 1 } }, fragmentShader: FS, vertexShader: `${COMMON}${WAVE}
-attribute float id; uniform int uHero; uniform float uAmt; varying vec2 vUv; varying float vA,vL;
+attribute float id; uniform int uHero; uniform float uAmt; uniform vec3 uSunDir; ${BOOK}
 void main(){
-  int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*7.13+1.); int ty=id<${(n * .22).toFixed(1)}?0:id<${(n * .62).toFixed(1)}?1:id<${(n * .87).toFixed(1)}?2:3;
-  float life=ty==0?2.3:ty==1?2.0:ty==2?1.5:1.4; float ph=uT/life+s0.x,cy=floor(ph),age=(ph-cy)*life,k=age/life; vec4 r=h4(id*3.7+cy*13.1),g=h4(id*5.3+cy*7.7+4.);
-  float zeta=ty==0?mix(.55,-2.6,r.x):ty==1?mix(-.92,-3.4,r.x*r.x):ty==2?mix(-2.8,-15.,r.x):0.;
+  int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*917.13+1.); int ty=id<.40?0:id<.78?3:4;
+  float life=ty==0?2.4:ty==1?1.55:ty==2?1.25:ty==3?1.15:1.5; float ph=uT/life+s0.x,cy=floor(ph),k=ph-cy,age=k*life; vec4 r=h4(id*413.7+cy*13.1),g=h4(id*735.3+cy*7.7+4.);
+  float zeta=ty==0?mix(.60,-3.0,r.x):ty==1?mix(-.90,-3.3,pow(r.x,1.6)):ty==2?mix(-2.7,-14.,r.x*r.x*.6+r.x*.4):ty==3?mix(-.45,-2.6,r.x):0.;
   float zb=W.y-dir*vp*age,z=zb+dir*zeta*H,xb=W.x-c*age+wobv(w,z); float S=uW1[w].x,p=P0(zeta)*S*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z)),hs=hsv(w,z)*ss(.0,.2,uW2[w].x);
-  vec3 P=vec3(0.,-50.,0.); float size=0.,al=0.,rot=r.w*6.3+age*(g.x-.5)*1.5; vec2 cell=vec2(floor(g.y*2.),floor(g.z*2.)); float L=sqrt(H);
-  if(ty==0){ // offshore wind tearing spray off the crest
-    float on=ss(.36,.46,p)*ss(.82,.7,p); vec2 u=tuv(mix(-.34,-.12,r.y),p,hol>.5?0.:1.); vec4 A=textureLod(tA,u,0.); vec2 b=vec2(mix(-.34,-.12,r.y)+A.x,A.y)*H; b.y=H*hs*A.y;
-    P=vec3(xb+b.x+c*.86*age-age*age*(3.+2.*g.x),b.y+age*(1.2+2.6*g.y)*L*.35-1.6*age*age,z+(g.z-.5)*1.4*age); size=H*(.04+.17*k*(.6+g.w)); al=on*.46*(1.-k)*(1.-k)*ss(0.,.06,k); cell.y=step(.30,g.z);}
-  else if(ty==1){ // the lip detonating on the water in front
-    float on=ss(.55,.61,p)*ss(.92,.74,p)*mix(.35,1.,hol); float vy=(2.3+3.5*r.y)*L*.92; P=vec3(xb+H*hs*(1.08+.16*r.z)+c*(1.02+.12*g.x)*age+g.w*1.6*age,hs*vy*age-4.6*age*age,z+(g.z-.5)*3.*age); size=H*hs*(.07+.34*k*(.5+g.w)); al=on*.85*(1.-k)*(1.-k*.6)*ss(0.,.05,k); cell.y=step(.28,g.z);}
-  else if(ty==2){ // rolling whitewater
-    float on=ss(.74,.84,p)*hs; vec2 u=tuv(mix(.1,1.5,r.y),p,0.); vec4 A=textureLod(tA,u,0.); P=vec3(xb+H*(mix(.1,1.5,r.y)+hs*A.x)+c*(.97+.1*g.x)*age,H*hs*A.y+age*(1.1+2.2*r.z)*L*.55-2.6*age*age,z); size=H*(.08+.22*k*(.5+g.w)); al=on*.55*(1.-k)*ss(0.,.1,k); cell.y=1.;}
+  vec3 P=vec3(0.,-60.,0.); vec2 size=vec2(0.); float al=0.,book=2.,rot=0.,base=0.,flip=g.w>.5?1.:-1.,L=sqrt(H),shd=1.;
+  if(ty==0){ // offshore wind tearing a veil off the crest
+    float on=ss(.35,.45,p)*ss(.86,.72,p),lx=mix(-.40,-.13,r.y); vec4 A=mix(textureLod(tA,tuv(lx,p,1.),0.),textureLod(tA,tuv(lx,p,0.),0.),hol);
+    P=vec3(xb+(lx+hs*A.x)*H+c*.84*age-age*age*(2.6+2.2*g.x),H*hs*A.y+age*(1.0+2.4*g.y)*L*.35-1.3*age*age,z+(g.z-.5)*1.8*age); size=H*vec2(.12+.34*k,.09+.24*k)*(.7+.7*r.z); al=on*.50*(1.-k)*ss(0.,.07,k); book=r.w<.36?3.:2.; if(book>2.5){al*=1.8;size*=.9;} rot=(g.x-.5)*.6;}
+  else if(ty==3){ // heavy droplets flung off the lip and out of the impact
+    float on=ss(.47,.56,p)*ss(.86,.72,p)*mix(.4,1.,hol),lp=step(.5,r.w); vec4 A=mix(textureLod(tA,tuv(-.12,p,1.),0.),textureLod(tA,tuv(-.12,p,0.),0.),hol); P=lp>.5?vec3(xb+H*(-.12+hs*A.x)+c*1.05*age,H*hs*A.y-3.*age*age+age*1.5,z):vec3(xb+H*1.15*hs+c*1.08*age,H*.16*hs+age*L*2.6*(.5+r.y)-4.6*age*age,z); size=H*vec2(.24+.40*k)*(.6+.6*r.z); al=on*1.6*ss(0.,.05,k)*(1.-k*.5); book=3.;}
   else { // spit: the barrel exhales
-    float t0=uW2[w].w-r.x*.9; age=t0; k=t0/1.7; if(t0>0.&&k<1.){float e=1.-exp(-t0*1.7); vec2 q=(g.xy-.5)*H*(.35+.9*k); P=vec3(W.x+H*.38+q.x,H*.40+q.y*.8,W.y+dir*(-1.5*H+e*17.+uW2[w].w*vp*0.)+(g.z-.5)*2.); size=H*(.06+.26*k); al=.42*(1.-k)*ss(0.,.1,k)*hol; cell.y=1.;}}
-  al*=uAmt; vL=mix(.45,1.15,g.w)*mix(1.,.6,ss(.5,.0,P.y/H)); size=min(size,max(.5,distance(P,cameraPosition)*.22));
-  if(al<.004){gl_Position=vec4(2.,2.,2.,1.);vUv=vec2(0.);vA=0.;return;} ${BILL}
+    float t0=uW2[w].w-r.x*.9;k=t0/1.8;if(t0>0.&&k<1.){float e=1.-exp(-t0*1.7);vec2 q=(g.xy-.5)*H*(.30+.8*k);P=vec3(W.x+H*.38+q.x,H*.42+q.y*.8,W.y+dir*(-1.7*H+e*19.)+(g.z-.5)*2.);size=H*vec2(.12+.40*k);al=.62*(1.-k)*ss(0.,.08,k)*hol;book=r.w<.4?3.:2.;}else k=0.;}
+  al*=uAmt; float dist=distance(P,cameraPosition); size=min(size,vec2(max(.6,dist*.30)));
+  vec3 rt=normalize(vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0])),up=normalize(mix(vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]),vec3(0.,1.,0.),base)); vec2 q=position.xy; float cr=cos(rot),sr=sin(rot); vec2 e=vec2(q.x*cr-q.y*sr,q.x*sr+q.y*cr)*size; P+=rt*e.x+up*(e.y+size.y*base*.93);
+  vec4 mv=viewMatrix*vec4(P,1.); float nf=ss(.6,2.6,-mv.z); al*=nf; if(al<.006||nf<=0.){gl_Position=vec4(2.,2.,2.,1.);vUv=vec4(0.);vK=vec4(0.);vS=vec4(0.);return;} mv.z+=min(size.x*.30,-mv.z*.2); gl_Position=projectionMatrix*mv; frames(book,k,q,flip); vK.x=al;vK.z=shd;vK.w=0.;
 }` });
     this.mesh = new THREE.Mesh(quad(n, { id: new THREE.InstancedBufferAttribute(id, 1) }), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
   }
 }
-// Small CPU pool for spray thrown by the surfer: rails, hands, splashes, bubbles.
+// Droplets from the fluid simulation. Each instance is one slot of flight paths in one stretch of the crest; the stretches stay put while the break runs past.
+const NS = 1536, FAR = 768, TA = 4, TB = 5, DUP = 2; // every path is flown by two droplets a moment apart
+const FS2 = FS.replace('min(a,.96)', 'min(a,.94)').replace('*.29*vK.z', '*.40*vK.z').replace('.36+.64*', '.58+.55*').replace('smoothstep(.10,.75,', 'smoothstep(.0,.45,');
+export class SimSpray {
+  constructor(U) {
+    const n = (NS * TA + FAR * TB) * DUP, id = new Float32Array(n * 2), ord = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(((i * 7919 + 104729) % 65537) / 65537 * (i + 1)); [ord[i], ord[j]] = [ord[j], ord[i]]; }
+    ord.forEach((q0, i) => { const M = NS * TA + FAR * TB, q = q0 % M, two = q0 >= M ? .5 : 0; const near = q < NS * TA; id[i * 2] = (near ? q % NS : (q - NS * TA) % FAR) + two; id[i * 2 + 1] = near ? Math.floor(q / NS) : 100 + Math.floor((q - NS * TA) / FAR); }); this.n = n;
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, uHero: { value: 0 }, uGrow: { value: 1 } }, fragmentShader: FS2.replace(/tSplash/g, 'tShred'), vertexShader: `${COMMON}${WAVE}${SPLASH}
+attribute vec2 id; uniform int uHero; uniform float uGrow; uniform highp sampler2D tTrk; uniform vec3 uSunDir; varying vec4 vUv,vK,vS;
+void main(){
+  gl_Position=vec4(2.,2.,2.,1.);vUv=vK=vS=vec4(0.); int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,Wz=1.5*H,s=W.y*dir,K=uW3[w].x; bool bore=id.y>99.;
+  // which stretch of crest, and how long since the lip came down there
+  float n0=floor((s-(bore?4.1:.85)*H)/Wz),n=n0-(bore?id.y-100.:id.y); vec4 r=h4(id.x*7.31+n*3.7+W.x*0.),g=h4(id.x*3.17+91.); float z0=(n+.75)*Wz*dir,l;
+  int sl=int(id.x); if(bore){l=loopL(w);}else{ // each droplet keeps its own clock from the moment the lip reached it
+    float zs=texelFetch(tTrk,ivec2(sl,20),0).z; l=(simAge(w,z0)-.45)*16.; vec4 q=texelFetch(tTrk,ivec2(sl,int(clamp(l,0.,63.))),0); l=(simAge(w,(n+q.z/1.5)*Wz*dir)-.45)*16.; if(l<0.||l>63.)return;}
+  if(fract(id.x)>.25)l=bore?64.+mod(l-64.+.9+r.w*1.2,60.):min(l+.9+r.w*1.2,63.);
+  float a=floor(l),f=l-a; float nx=bore?(a>122.5?64.:a+1.):min(a+1.,63.); vec4 A=texelFetch(tTrk,ivec2(sl,int(a)),0),B=texelFetch(tTrk,ivec2(sl,int(nx)),0); float aA=fract(A.w),aB=fract(B.w); if(aA+aB<.02||A.y<-5.&&B.y<-5.)return; if(A.y<-5.)A.xyz=B.xyz; if(B.y<-5.)B.xyz=A.xyz; vec3 dv=B.xyz-A.xyz; if(dot(dv,dv)>.12){if(f<.5)B=A;else A=B;dv=vec3(0.);}
+  vec3 q=mix(A.xyz,B.xyz,f); float al=mix(aA,aB,f)*(bore?1.-ss(.6,1.,(id.y-100.)/6.):1.),li=mix(floor(A.w),floor(B.w),f)/15.;
+  if(fract(id.x)>.25)q+=(vec3(g.z,g.w,r.z)-.5)*vec3(.07,.06,.09);
+  float z=(n+q.z/1.5)*Wz*dir,p=phs(w,z),hs=hsv(w,z),age=simAge(w,z); if(p<.50||hs<.08)return; al*=ss(.08,.4,hs)*(bore?ss(3.6,4.4,age):ss(4.4,3.7,age)); float amp=hs*mix(.55,1.,max(uW1[w].y,ss(.7,.85,p)));
+  vec3 P=vec3(W.x+wobv(w,z)+H*q.x,H*q.y*amp,z); vec3 v=vec3(dv.x,dv.y,dv.z*dir)*H*16.;
+  bool mist=g.x>.90; float big=pow(g.y,3.); float sz=H*(mist?.13+.14*g.z:.011+.036*big)*uGrow; al*=mist?.24:mix(1.,.85,big);
+  float dist=distance(P,cameraPosition),mn=dist*.0016; if(sz<mn){al*=sz/mn;sz=mn;} sz=min(sz,dist*(mist?.20:.045)); al*=ss(.35,1.4,dist); if(al<.01)return;
+  vec4 mv=viewMatrix*vec4(P,1.); vec2 vs=(viewMatrix*vec4(v,0.)).xy; float sp=length(vs),st=mist?0.:min(sp*.030/sz*.5,1.5); vec2 ax=sp>.05?vs/sp:vec2(0.,1.); float an=mist?0.:ss(.1,1.,st); vec2 e=position.xy; float ra=r.x*6.283; vec2 rr=vec2(cos(ra),sin(ra)); ax=normalize(mix(rr,ax,an)); vec2 o=ax*e.y*(1.+st)*sz+vec2(ax.y,-ax.x)*e.x*sz*(1.-.25*an); mv.xy+=o; mv.z+=min(sz*.4,-mv.z*.2);
+  gl_Position=projectionMatrix*mv; float c=floor(r.y*16.); vec2 uv=(vec2(mod(c,4.),3.-floor(c/4.))+clamp(e*.5+.5,.01,.99))*.25; vUv=vec4(uv,uv);
+  vec3 sl3=(viewMatrix*vec4(uSunDir,0.)).xyz; vec2 X=vec2(ax.y,-ax.x); float sy=dot(sl3.xy,ax),sx=dot(sl3.xy,X); vS=vec4(max(sy,0.)+.35*max(-sy,0.),max(sx,0.),max(-sx,0.),sl3.z); vK=vec4(al,0.,.55+.60*li,0.);
+}` });
+    this.mesh = new THREE.Mesh(quad(n, { id: new THREE.InstancedBufferAttribute(id, 2) }), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
+  }
+}
+export function simTextures(h, t) { // splash.bin, spray.bin
+  const a = new THREE.Data3DTexture(new Uint8Array(h), 64, 48, SIM.N + 1); a.format = THREE.RedFormat; a.minFilter = a.magFilter = THREE.LinearFilter; a.wrapS = a.wrapR = THREE.ClampToEdgeWrapping; a.wrapT = THREE.RepeatWrapping; a.unpackAlignment = 1; a.needsUpdate = true;
+  const b = new THREE.DataTexture(new Uint16Array(t), NS, SIM.N, THREE.RGBAFormat, THREE.HalfFloatType); b.minFilter = b.magFilter = THREE.NearestFilter; b.needsUpdate = true; return [a, b];
+}
+// Small pool for water thrown by the surfer: rails, hands, splashes, bubbles.
 export class Splash {
-  constructor(U, n = 150) {
-    this.n = n; this.i = 0; this.d = new Float32Array(n * 4); this.e = new Float32Array(n * 4); this.v = new Float32Array(n * 3); this.p = Array.from({ length: n }, () => ({ life: 0, max: 1, s0: 0, s1: 0, a: 0, g: 0, k: 0 }));
+  constructor(U, n = 170) {
+    this.n = n; this.i = 0; this.d = new Float32Array(n * 4); this.e = new Float32Array(n * 4); this.v = new Float32Array(n * 3); this.p = Array.from({ length: n }, () => ({ life: 0, max: 1, s0: 0, s1: 0, a: 0, g: 0 }));
     const A = this.A = new THREE.InstancedBufferAttribute(this.d, 4), B = this.B = new THREE.InstancedBufferAttribute(this.e, 4); A.setUsage(THREE.DynamicDrawUsage); B.setUsage(THREE.DynamicDrawUsage);
-    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: U, fragmentShader: FS, vertexShader: `${COMMON} attribute vec4 a,b; varying vec2 vUv; varying float vA,vL; void main(){vec3 P=a.xyz;float size=a.w,al=b.x,rot=b.y;vec2 cell=vec2(b.z>.5?1.:0.,b.w);vL=1.;if(al<.004){gl_Position=vec4(2.,2.,2.,1.);vUv=vec2(0.);vA=0.;return;} vec2 q=position.xy;float ca=cos(rot),sa=sin(rot);vec2 r=vec2(q.x*ca-q.y*sa,q.x*sa+q.y*ca)*size;vec4 mv=viewMatrix*vec4(P,1.);mv.xy+=r;vA=al*ss(.12,.5,-mv.z);gl_Position=projectionMatrix*mv;vUv=(q*.5+.5+cell)*.5;}` });
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: U, fragmentShader: FS, vertexShader: `${COMMON} attribute vec4 a,b; uniform vec3 uSunDir; ${BOOK} void main(){if(b.x<.004){gl_Position=vec4(2.,2.,2.,1.);vUv=vec4(0.);vK=vec4(0.);vS=vec4(0.);return;} vec2 q=position.xy;float ca=cos(b.y),sa=sin(b.y);vec2 r=vec2(q.x*ca-q.y*sa,q.x*sa+q.y*ca)*a.w;vec4 mv=viewMatrix*vec4(a.xyz,1.);mv.xy+=r;float al=b.x*ss(.10,.45,-mv.z);gl_Position=projectionMatrix*mv;frames(b.w,b.z,q,1.);vK.x=al;vK.z=1.;}` });
     this.mesh = new THREE.Mesh(quad(n, { a: A, b: B }), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7;
   }
-  emit(x, y, z, vx, vy, vz, s0, s1, life, a, fine = 1, g = 9.8) { const i = this.i = (this.i + 1) % this.n, q = this.p[i]; q.life = q.max = life; q.s0 = s0; q.s1 = s1; q.a = a; q.g = g; this.d.set([x, y, z, s0], i * 4); this.v.set([vx, vy, vz], i * 3); this.e.set([a, Math.random() * 6.3, Math.random(), fine ? 0 : 1], i * 4); }
-  step(dt) { for (let i = 0; i < this.n; i++) { const q = this.p[i]; if (q.life <= 0) { this.e[i * 4] = 0; continue; } q.life -= dt; const k = 1 - q.life / q.max; this.v[i * 3 + 1] -= q.g * dt; for (let c = 0; c < 3; c++) this.d[i * 4 + c] += this.v[i * 3 + c] * dt; this.d[i * 4 + 3] = q.s0 + (q.s1 - q.s0) * k; this.e[i * 4] = q.a * (1 - k); } this.A.needsUpdate = this.B.needsUpdate = true; }
+  // book: 0 burst, 1 sheet, 2 mist, 3 droplets
+  emit(x, y, z, vx, vy, vz, s0, s1, life, a, book = 3, g = 9.8, rot = Math.random() * 6.3) { const i = this.i = (this.i + 1) % this.n, q = this.p[i]; q.life = q.max = life; q.s0 = s0; q.s1 = s1; q.a = a; q.g = g; this.d.set([x, y, z, s0], i * 4); this.v.set([vx, vy, vz], i * 3); this.e.set([a, rot, 0, book], i * 4); }
+  step(dt) { for (let i = 0; i < this.n; i++) { const q = this.p[i]; if (q.life <= 0) { this.e[i * 4] = 0; continue; } q.life -= dt; const k = 1 - q.life / q.max; this.v[i * 3 + 1] -= q.g * dt; for (let c = 0; c < 3; c++) this.d[i * 4 + c] += this.v[i * 3 + c] * dt; this.d[i * 4 + 3] = q.s0 + (q.s1 - q.s0) * k; this.e[i * 4] = q.a * (1 - k * k); this.e[i * 4 + 2] = Math.min(1, .12 + k * .85); } this.A.needsUpdate = this.B.needsUpdate = true; }
 }
