@@ -1,3 +1,4 @@
+import { label } from './conditions.js';
 // In-headset text and menu, drawn to a canvas and floated in front of the surfer.
 import * as THREE from 'three';
 import { BREAKS, SIZE_NAMES, ASSIST_NAMES } from './breaks.js';
@@ -12,10 +13,21 @@ export class Panel {
   menu(on, cfg, cb) {
     this.menuOn = on; this.on = on ? 1 : 0; if (!on) return; this.cb = cb; this.cfg = cfg; const c = this.x, b = BREAKS[cfg.spot]; c.clearRect(0, 0, W, H); c.fillStyle = 'rgba(6,32,38,.88)'; c.beginPath(); c.roundRect(0, 0, W, H, 34); c.fill(); this.hit = [];
     const rows = [['spot', 'Break', b.name], ['size', 'Swell', `${SIZE_NAMES[cfg.size]}, ${b.sizes[cfg.size]} m`], ['dir', 'Direction', { natural: b.both ? 'Both ways' : 'Natural ' + (b.dir < 0 ? 'left' : 'right'), left: 'Lefts', right: 'Rights' }[cfg.dir]], ['assist', 'Help', ASSIST_NAMES[cfg.assist]], ['stance', 'Stance', cfg.stance === 'goofy' ? 'Goofy' : 'Regular'], ['comfort', 'Comfort vignette', cfg.comfort ? 'On' : 'Off'], ['tumble', 'Wipeouts', cfg.tumble ? 'Full spin' : 'Softer'], ['skin', 'Skin tone', String(cfg.skin + 1)]];
-    rows.forEach(([k, l, v], i) => { const y = 18 + i * 62; if (this.hov === k) { c.fillStyle = 'rgba(255,255,255,.12)'; c.beginPath(); c.roundRect(24, y, W - 48, 58, 14); c.fill(); } this.text(l, 52, y + 41, `400 34px ${FT}`, '#b9d6d3', 'left'); this.text(v, W - 52, y + 41, `600 36px ${FT}`, '#fff', 'right'); this.hit.push([k, y, y + 61]); });
-    c.fillStyle = this.hov === 'go' ? '#ffd9a0' : '#f6c177'; c.beginPath(); c.roundRect(24, 530, W - 48, 88, 18); c.fill(); c.font = `600 42px ${FT}`; c.textAlign = 'center'; c.fillStyle = '#10272b'; c.fillText('Paddle out', W / 2, 588); this.hit.push(['go', 524, 624]); this.t.needsUpdate = true;
+    const names={time:'Light',clouds:'Clouds',wind:'Wind',start:'Takeoff',steer:'Steering'};
+    for(const k of Object.keys(names))rows.push([k,names[k],label(k,cfg[k])]);
+    rows.push(['crowd','Boats',cfg.crowd?'On':'Off']);
+    rows.forEach(([k,l,v],i)=>{
+      const x=i<7?16:520,y=16+i%7*71;
+      if(this.hov===k){
+        c.fillStyle='rgba(105,255,217,.18)';c.beginPath();c.roundRect(x,y,488,66,12);c.fill();
+      }
+      this.text(l,x+13,y+44,`400 28px ${FT}`,'#b9d6d3','left');
+      this.text(v,x+471,y+44,`600 29px ${FT}`,'#fff','right');
+      this.hit.push([k,y,y+70,x,x+488]);
+    });
+    c.fillStyle = this.hov === 'go' ? '#ffd9a0' : '#77f5da'; c.beginPath(); c.roundRect(24, 530, W - 48, 88, 18); c.fill(); c.font = `600 42px ${FT}`; c.textAlign = 'center'; c.fillStyle = '#10272b'; c.fillText('Paddle out', W / 2, 588); this.hit.push(['go', 524, 624]); this.t.needsUpdate = true;
   }
-  pick(r) { const h = r.intersectObject(this.mesh)[0]; if (!h) return null; const y = (1 - h.uv.y) * H; const q = this.hit.find(a => y >= a[1] && y < a[2]); return q ? q[0] : null; }
+  pick(r) { const h = r.intersectObject(this.mesh)[0]; if (!h) return null; const y = (1 - h.uv.y) * H; const q = this.hit.find(a => y >= a[1] && y < a[2] && (a.length===3 || (h.uv.x*W>=a[3]&&h.uv.x*W<a[4]))); return q ? q[0] : null; }
   hover(r) { const k = this.pick(r); if (k && k !== this.hov) { this.hov = k; this.menu(true, this.cfg, this.cb); } }
   click(r) { const k = this.pick(r); if (k) this.cb(k); }
   step(dt, hp, hq, xr) { this.a += ((xr ? this.on : 0) - this.a) * Math.min(1, dt * 8); this.mesh.visible = this.a > .01; if (!this.mesh.visible) { this.yaw = null; return; } this.mesh.material.opacity = this.a; const y = new THREE.Euler().setFromQuaternion(hq, 'YXZ').y; if (this.yaw === null) this.yaw = y; let d = Math.atan2(Math.sin(y - this.yaw), Math.cos(y - this.yaw)); if (!this.menuOn) this.yaw += d * Math.min(1, dt * 2.5); const r = this.menuOn ? 1.35 : 2.1; this.mesh.position.set(hp.x - Math.sin(this.yaw) * r, hp.y + (this.menuOn ? -.05 : .28), hp.z - Math.cos(this.yaw) * r); this.mesh.rotation.set(0, this.yaw, 0); }

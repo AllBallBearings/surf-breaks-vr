@@ -1,7 +1,7 @@
 // Bakes the breaking-wave cross-section into assets/wave.bin (half floats).
 // Two families: 0 = hollow (throws a lip and barrels), 1 = rolling (crest spills and tumbles).
 // Rows = breaking phase p 0..1, columns = position through the wave (sinh-warped label xi, units of wave height).
-// Channels: A(Dx, y, texOffset, thickness)  B(dDx/dxi, dy/dxi, dDx/dp, dy/dp)  C(skyVisibility, foam, wallness, 0)
+// Channels: A(Dx, y, texOffset, thickness)  B(dDx/dxi, dy/dxi, dDx/dp, dy/dp)  C(skyVisibility, foam, convex curvature, extension rate)
 import fs from 'fs';
 export const NC=192, NP=96, XM=6, WB=3;
 const LAB=[-6,-4,-2.6,-1.6,-.95,-.6,-.42,-.3,-.2,-.12,-.04,.05,.15,.27,.42,.6,.82,1.2,2,3.5,6];
@@ -59,7 +59,16 @@ const out=new Uint16Array(NC*NP*12*2);let svg=[];
       const dl=xi(c1)-xi(c0),dp=(r1-r0)/(NP-1);
       // texture coordinate = arclength measured from the calm water in front; fades back to label far behind
       const front=x-(arc[NC-1]-arc[c]-(XM-x))*1; let off=(XM-(arc[NC-1]-arc[c]))-x; off*=ss(-5.5,-1.2,x);
-      const v=[R[c][0]-x,R[c][1],off,Th[c],(R[c1][0]-R[c0][0])/dl-1,(R[c1][1]-R[c0][1])/dl,(X[r1][c][0]-X[r0][c][0])/dp,(X[r1][c][1]-X[r0][c][1])/dp,Aa[c],R[c][2],0,0];
+      // Signed curvature from the circumcircle of three samples.
+      // Clockwise turning is convex on the air side. The logarithmic
+      // strain rate follows a material interval through the pitching phase.
+      const l=Math.max(0,c-2),h=Math.min(NC-1,c+2);
+      const segment=(i,j,row)=>[row[j][0]-row[i][0],row[j][1]-row[i][1]];
+      const a=segment(l,c,R),b=segment(c,h,R);
+      const span=r=>Math.hypot(...segment(l,h,X[r]));
+      const curvature=2*(a[1]*b[0]-a[0]*b[1])/Math.max(1e-7,Math.hypot(...a)*Math.hypot(...b)*span(r));
+      const extension=Math.log(Math.max(.001,span(r1))/Math.max(.001,span(r0)))/dp;
+      const v=[R[c][0]-x,R[c][1],off,Th[c],(R[c1][0]-R[c0][0])/dl-1,(R[c1][1]-R[c0][1])/dl,(X[r1][c][0]-X[r0][c][0])/dp,(X[r1][c][1]-X[r0][c][1])/dp,Aa[c],R[c][2],ss(1.8,19,curvature),ss(1.5,16,extension)];
       for(let k=0;k<12;k++)out[o+k]=h2(v[k]);
     }}});
 fs.writeFileSync(new URL('../assets/wave.bin',import.meta.url),out);

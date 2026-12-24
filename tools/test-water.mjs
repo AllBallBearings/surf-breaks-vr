@@ -1,0 +1,54 @@
+// Offline data and motion regressions. Run with node tools/test-water.mjs.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { NC, NP, G, Waves, setTable } from '../js/sim.js';
+import { BREAKS } from '../js/breaks.js';
+import { WINDS } from '../js/conditions.js';
+const asset=name=>fs.readFileSync(new URL('../assets/'+name,import.meta.url));
+const wave=asset('wave.bin'), ripple=asset('ripples.bin');
+assert.equal(wave.length, 2*NC*NP*12*2);
+assert.equal(ripple.length, 160*160*4*40);
+assert.equal(asset('film.bin').length, 512*512*4);
+setTable(wave.buffer.slice(wave.byteOffset,wave.byteOffset+wave.length));
+// Curvature and strain are positive half floats, limited to the range 0..1.
+// A smooth unbroken swell shouldn't produce the same amount as a pitching lip.
+const one=0x3c00;
+let crest=0,calm=0;
+for(let row=0;row<2*NP;row++)for(let i=0;i<NC;i++){
+  const offset=((row*NC+i)*12+10)*2;
+  const curl=wave.readUInt16LE(offset),strain=wave.readUInt16LE(offset+2);
+  assert.ok(curl<=one&&strain<=one);
+  if(curl>0x3800 && strain>0x3400){
+    if(row<NP*.25)calm++;
+    if(row>NP*.42&&row<NP*.60)crest++;
+  }
+}
+assert.ok(crest>8&&calm===0);
+const stride=160*160*4;
+let delta=0,loop=0;
+// Compare the temporal seam with an ordinary time step.
+for(let i=0;i<stride;i+=4){
+  delta+=Math.abs(ripple[i]-ripple[i+stride]);
+  loop+=Math.abs(ripple[i]-ripple[i+39*stride]);
+}
+assert.ok(delta>stride && Math.abs(loop/delta-1)<.14);
+for(const spot in BREAKS)for(const wind in WINDS)for(const dir of ['left','right']){
+  const W=new Waves(spot,1,dir,wind);
+  const w=W.list[0];
+  Object.assign(w,{seed:1.32,fade:1,zb:0,x:0,H:W.H,S:1});
+  // Bound the slope of the along-crest delay. The direction of the peel
+  // must remain consistent even on rough days.
+  for(let k=0;k<200;k++){
+    W.t=k*.12;
+    const z=w.H*(k/50-2);
+    const dx=(W.lag(w,z+.01)-W.lag(w,z-.01))/.02;
+    assert.ok(Math.abs(dx*w.H)<.62);
+    const s=W.at(w.x+W.wob(w,z)-.1*w.H,z,w);
+    assert.ok([...s.P,...s.N,s.p].every(Number.isFinite));
+  }
+  for(const [amp,x,z,omega] of W.chop.slice(4)){
+    const k=Math.hypot(x,z);
+    assert.ok(amp>0&&Math.abs(omega**2-G*k*Math.tanh(k*W.b.depth))<1e-6);
+  }
+}
+console.log('Checked the wave table, ripple loop, 32 peel configurations and gravity-wave dispersion.');

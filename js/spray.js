@@ -15,28 +15,155 @@ void main(){vec4 t=mix(texture2D(tSplash,vUv.xy),texture2D(tSplash,vUv.zw),vK.y)
 #include <colorspace_fragment>
 }`;
 export class WaveSpray {
-  constructor(U, n = 150) {
+  constructor(U, n = 740) {
     const id = new Float32Array(n); for (let i = 0; i < n; i++) id[i] = (i * 0.6180339887) % 1; this.n = n; // shuffled, so thinning the count thins every kind equally
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, uHero: { value: 0 }, uAmt: { value: 1 } }, fragmentShader: FS, vertexShader: `${COMMON}${WAVE}
 attribute float id; uniform int uHero; uniform float uAmt; uniform vec3 uSunDir; ${BOOK}
 void main(){
-  int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*917.13+1.); int ty=id<.40?0:id<.78?3:4;
-  float life=ty==0?2.4:ty==1?1.55:ty==2?1.25:ty==3?1.15:1.5; float ph=uT/life+s0.x,cy=floor(ph),k=ph-cy,age=k*life; vec4 r=h4(id*413.7+cy*13.1),g=h4(id*735.3+cy*7.7+4.);
-  float zeta=ty==0?mix(.60,-3.0,r.x):ty==1?mix(-.90,-3.3,pow(r.x,1.6)):ty==2?mix(-2.7,-14.,r.x*r.x*.6+r.x*.4):ty==3?mix(-.45,-2.6,r.x):0.;
-  float zb=W.y-dir*vp*age,z=zb+dir*zeta*H,xb=W.x-c*age+wobv(w,z); float S=uW1[w].x,p=P0(zeta)*S*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z)),hs=hsv(w,z)*ss(.0,.2,uW2[w].x);
+  int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*917.13+1.); int ty=id<.53?0:id<.81?3:4;
+  float life=ty==0?2.1:ty==3?1.15:1.5; float ph=uT/life+s0.x,cy=floor(ph),k=ph-cy,age=k*life; vec4 r=h4(id*413.7+cy*13.1),g=h4(id*735.3+cy*7.7+4.);
+  float zeta=ty==0?mix(1.32,-2.3,r.x):ty==3?mix(-.45,-2.6,r.x):0.;
+  float zb=W.y-dir*vp*age,z=zb+dir*zeta*H,xb=W.x-c*age+wobv(w,z); float S=uW1[w].x,p=P0(zeta+lag(w,z,uT-age))*S*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z)),hs=hsv(w,z)*ss(.0,.2,uW2[w].x);
   vec3 P=vec3(0.,-60.,0.); vec2 size=vec2(0.); float al=0.,book=2.,rot=0.,base=0.,flip=g.w>.5?1.:-1.,L=sqrt(H),shd=1.;
   if(ty==0){ // offshore wind tearing a veil off the crest
-    float on=ss(.35,.45,p)*ss(.86,.72,p),lx=mix(-.40,-.13,r.y); vec4 A=mix(textureLod(tA,tuv(lx,p,1.),0.),textureLod(tA,tuv(lx,p,0.),0.),hol);
-    P=vec3(xb+(lx+hs*A.x)*H+c*.84*age-age*age*(2.6+2.2*g.x),H*hs*A.y+age*(1.0+2.4*g.y)*L*.35-1.3*age*age,z+(g.z-.5)*1.8*age); size=H*vec2(.12+.34*k,.09+.24*k)*(.7+.7*r.z); al=on*.50*(1.-k)*ss(0.,.07,k); book=r.w<.36?3.:2.; if(book>2.5){al*=1.8;size*=.9;} rot=(g.x-.5)*.6;}
+    float on=ss(.32,.43,p)*ss(.86,.72,p),lx=mix(-.41,edgeXi(p),r.y); vec4 A=mix(textureLod(tA,tuv(lx,p,1.),0.),textureLod(tA,tuv(lx,p,0.),0.),hol);
+    // Linear drag on droplets. Fine spray reaches wind speed faster than the coarse drops.
+    bool fine=r.w>.27;
+    float tau=fine?.68:1.55, travel=tau*(1.-exp(-age/tau));
+    float lift=sat(-uWind.x*.14),gust=.82+.25*sin(z*.72+uT);
+    vec2 drift=uWind.xy*(age-travel)*gust;
+    P=vec3(xb+(lx+hs*A.x)*H+c*travel+drift.x,
+           H*hs*A.y+(1.25+2.35*g.y+lift*1.7)*L*.45*age-(fine?1.67:4.6)*age*age,
+           z+drift.y+(g.z-.5)*1.8*age);
+    size=H*vec2(.09+.39*k,.055+.30*k)*(.53+.65*r.z);
+    al=on*(.26+.26*uWind.z+.28*lift)*ss(1.,.28,k)*ss(0.,.09,k);
+    book=fine?2.:3.; if(!fine){al*=1.6;size*=.59;}
+    rot=(g.x-.5)*.87;}
   else if(ty==3){ // heavy droplets flung off the lip and out of the impact
-    float on=ss(.47,.56,p)*ss(.86,.72,p)*mix(.4,1.,hol),lp=step(.5,r.w); vec4 A=mix(textureLod(tA,tuv(-.12,p,1.),0.),textureLod(tA,tuv(-.12,p,0.),0.),hol); P=lp>.5?vec3(xb+H*(-.12+hs*A.x)+c*1.05*age,H*hs*A.y-3.*age*age+age*1.5,z):vec3(xb+H*1.15*hs+c*1.08*age,H*.16*hs+age*L*2.6*(.5+r.y)-4.6*age*age,z); size=H*vec2(.24+.40*k)*(.6+.6*r.z); al=on*1.6*ss(0.,.05,k)*(1.-k*.5); book=3.;}
+    float on=ss(.47,.56,p)*ss(.86,.72,p)*mix(.4,1.,hol),lp=step(.5,r.w); float lip=edgeXi(p); vec4 A=mix(textureLod(tA,tuv(lip,p,1.),0.),textureLod(tA,tuv(lip,p,0.),0.),hol); P=lp>.5?vec3(xb+H*(lip+hs*A.x)+c*1.05*age,H*hs*A.y-3.*age*age+age*1.5,z):vec3(xb+H*1.15*hs+c*1.08*age,H*.16*hs+age*L*2.6*(.5+r.y)-4.6*age*age,z); P.xz+=uWind.xy*age*age*.12;size=H*vec2(.09+.22*k)*(.6+.6*r.z); al=on*1.2*ss(0.,.05,k)*(1.-k*.5); book=3.;}
   else { // spit: the barrel exhales
-    float t0=uW2[w].w-r.x*.9;k=t0/1.8;if(t0>0.&&k<1.){float e=1.-exp(-t0*1.7);vec2 q=(g.xy-.5)*H*(.30+.8*k);P=vec3(W.x+H*.38+q.x,H*.42+q.y*.8,W.y+dir*(-1.7*H+e*19.)+(g.z-.5)*2.);size=H*vec2(.12+.40*k);al=.62*(1.-k)*ss(0.,.08,k)*hol;book=r.w<.4?3.:2.;}else k=0.;}
+    // Each parcel retains its radial position as the jet expands. Don't re-seed in flight.
+    float t0=uW2[w].w-s0.x*.63;
+    k=t0/1.52;
+    if(t0>0.&&k<1.){
+      float impulse=1.-exp(-t0*1.85),a=s0.y*6.283+k*.8;
+      float run=impulse*sqrt(9.81*H)*2.65;
+      vec2 spread=vec2(cos(a),sin(a))*sqrt(s0.z)*(.14*H+.15*run);
+      float zz=W.y+dir*(-1.48*H+run*(.72+.48*s0.w)-vp*.42*t0);
+      P=vec3(W.x+wobv(w,zz)+H*.52+spread.x,H*.32+spread.y*.85-.85*t0*t0,zz);
+      P.xz+=uWind.xy*k*k*.55;
+      size=H*vec2(.055+.24*k)*(.72+s0.z*.53);
+      al=.48*ss(1.,.18,k)*ss(0.,.06,k)*hol;
+      book=s0.w<.37?3.:2.;flip=s0.z>.5?1.:-1.;
+      shd=.62+.41*impulse;
+    }else k=0.;}
   al*=uAmt; float dist=distance(P,cameraPosition); size=min(size,vec2(max(.6,dist*.30)));
   vec3 rt=normalize(vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0])),up=normalize(mix(vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]),vec3(0.,1.,0.),base)); vec2 q=position.xy; float cr=cos(rot),sr=sin(rot); vec2 e=vec2(q.x*cr-q.y*sr,q.x*sr+q.y*cr)*size; P+=rt*e.x+up*(e.y+size.y*base*.93);
   vec4 mv=viewMatrix*vec4(P,1.); float nf=ss(.6,2.6,-mv.z); al*=nf; if(al<.006||nf<=0.){gl_Position=vec4(2.,2.,2.,1.);vUv=vec4(0.);vK=vec4(0.);vS=vec4(0.);return;} mv.z+=min(size.x*.30,-mv.z*.2); gl_Position=projectionMatrix*mv; frames(book,k,q,flip); vK.x=al;vK.z=shd;vK.w=0.;
 }` });
     this.mesh = new THREE.Mesh(quad(n, { id: new THREE.InstancedBufferAttribute(id, 1) }), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
+  }
+}
+// Resolve the continuous sheet into drops on both sides of the moving rim.
+// The FLIP tank starts at impact. Before that, solve short ballistic paths
+// with a size-dependent drag time, then a separate upward rebound fan.
+export class LipSpray {
+  constructor(U,n=5400) {
+    this.n=n;
+    const keys=Float32Array.from({length:n},(_,i)=>(.5+i)/n);
+    const mat=this.mat=new THREE.ShaderMaterial({
+      uniforms:{...U,uHero:{value:0}}, transparent:true, depthWrite:false,
+      vertexShader:`${COMMON}${WAVE}
+      uniform int uHero;
+      attribute float key;
+      varying vec2 q;
+      varying vec3 light;
+      uniform vec3 uSunDir;
+      void main(){
+        gl_Position=vec4(2.,2.,2.,1.);
+        q=position.xy;light=vec3(0.);
+        int w=uHero;
+        vec4 W=uW0[w];float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,ho=uW1[w].y;
+        float tau=sqrt(H/9.81), scale=H/tau;
+        vec4 seed=h4(key*7801.);
+        bool splash=seed.z<.33;
+        bool sheet=!splash&&seed.z>.74;
+        float life=tau*(splash?.58:sheet?.18:.39)*(.58+.90*seed.w);
+        float clock=uT/life+seed.x,age=fract(clock)*life, birth=uT-age;
+        vec4 r=h4(key*3851.+floor(clock)*3.71),g=h4(key*957.+floor(clock)*5.2);
+        float eta=splash?mix(-1.73,-.90,r.x):mix(-1.10,.04,r.x);
+        float z=W.y+dir*(eta*H-vp*age);
+        float gain=uW1[w].x*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z));
+        float h=hsv(w,z);
+        float p=P0(eta+lag(w,z,birth))*gain;
+        float source=ss(.436,.49,p)*ss(.28,.65,h);
+        if(source<.01)return;
+        vec3 x,vel;
+        float spread=r.y-.5;
+        if(splash){
+          // The rising sheet accelerates from the impact toe into clean water.
+          source*=ss(.55,.60,p);
+          x=vec3(1.12+.23*spread,.025,z/H);
+          vel=vec3(c/scale+.17+.77*g.y,.25+1.09*r.w,(g.x-.5)*.98);
+        }else{
+          float xi=edgeXi(p)+.046*spread;
+          vec2 a=tuv(xi,p,0.),b=tuv(xi,p,1.);
+          vec4 A=mix(textureLod(tA,b,0.),textureLod(tA,a,0.),ho);
+          vec2 fold=mix(textureLod(tC,b,0.),textureLod(tC,a,0.),ho).zw;
+          source*=.40+.50*fold.x+.49*fold.y;
+          vec2 dp=mix(textureLod(tB,b,0.),textureLod(tB,a,0.),ho).zw;
+          float edge=ligament(z,birth,H);
+          x=vec3(xi+h*A.x+.69*edge,h*A.y-.85*edge,z/H);
+          float dpdt=(1.-p)*.273*vp/scale;
+          vel=vec3(c/scale,0.,0.)+vec3(clamp(dp*dpdt*h,vec2(-.19,-1.1),vec2(.85,.3)),0.);
+          vel+=vec3(.91*g.x-.23,.94*g.y-.59,.58*g.z-.29);
+          source*=ho*ss(.605,.55,p);
+        }
+        x*=H;
+        x.x+=W.x-c*age+wobv(w,z);
+        float size=pow(r.z,3.);
+        float drag=tau*(sheet?1.34:.23+.90*r.z);
+        vec3 terminal=vec3(uWind.x,-9.81*drag,uWind.y);
+        float e=exp(-age/drag);
+        vec3 dv=vel*scale-terminal;
+        x+=terminal*age+dv*drag*(1.-e);
+        vec4 mv=viewMatrix*vec4(x,1.);
+        if(mv.z>-.25||x.y<-.12*H)return;
+        vec2 v=(viewMatrix*vec4(terminal+dv*e,0.)).xy;
+        float speed=length(v),t=age/life;
+        vec2 ax=speed>.01?v/speed:vec2(0.,1.);
+        float radius=H*(sheet?.006+.016*size:.00045+.00165*size);
+
+        float rad=min(-mv.z*(sheet?.045:.0045),max(-mv.z*.0012,radius));
+        float blur=min(rad*2.,speed*(sheet?.009:.0017));
+        float alpha=source*ss(0.,.064,t)*ss(1.,.66,t)*ss(.30,1.4,-mv.z)*min(1.,radius/rad);
+        mv.xy+=ax*q.y*(rad+blur)+vec2(ax.y,-ax.x)*q.x*rad;
+        gl_Position=projectionMatrix*mv;
+        light=vec3(min(.99,alpha),sheet?-seed.y-.01:seed.y,pow(sat(dot(normalize(x-cameraPosition),uSunDir)),6.));
+      }`,
+      fragmentShader:`
+        uniform vec3 uSunCol,uHor,uZen;
+        uniform sampler2D tShred;
+        varying vec2 q;
+        varying vec3 light;
+        void main(){
+          float r=dot(q,q);
+          if(r>1.)discard;
+          float glint=exp(-10.*dot(q-vec2(.20,.34),q-vec2(.20,.34)));
+          vec3 c=mix(uHor,uZen,.42)*(.54+r)+uSunCol*(.26+.74*light.z+glint*3.6);
+          if(light.y<0.){
+            float cell=floor(-light.y*15.);
+            vec2 uv=(vec2(mod(cell,4.),floor(cell/4.))+.49*q+.5)*.25;
+            vec4 t=texture2D(tShred,uv);
+            gl_FragColor=vec4(c*(.54+.52*t.r),.86*light.x*t.a);
+          }else gl_FragColor=vec4(c,light.x*(.28+.55*light.y)*(1.-smoothstep(.48,1.,r)));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    });
+    this.mesh=new THREE.Mesh(quad(n,{key:new THREE.InstancedBufferAttribute(keys,1)}),mat);
+    this.mesh.frustumCulled=false;
+    this.mesh.renderOrder=7;
   }
 }
 // Droplets from the fluid simulation. Each instance is one slot of flight paths in one stretch of the crest; the stretches stay put while the break runs past.
@@ -60,7 +187,7 @@ void main(){
   if(fract(id.x)>.25)q+=(vec3(g.z,g.w,r.z)-.5)*vec3(.07,.06,.09);
   float z=(n+q.z/1.5)*Wz*dir,p=phs(w,z),hs=hsv(w,z),age=simAge(w,z); if(p<.50||hs<.08)return; al*=ss(.08,.4,hs)*(bore?ss(3.6,4.4,age):ss(4.4,3.7,age)); float amp=hs*mix(.55,1.,max(uW1[w].y,ss(.7,.85,p)));
   vec3 P=vec3(W.x+wobv(w,z)+H*q.x,H*q.y*amp,z); vec3 v=vec3(dv.x,dv.y,dv.z*dir)*H*16.;
-  bool mist=g.x>.90; float big=pow(g.y,3.); float sz=H*(mist?.13+.14*g.z:.011+.036*big)*uGrow; al*=mist?.24:mix(1.,.85,big);
+  bool mist=g.x>.93; P.xz+=uWind.xy*(mist?.086:.016)*max(0.,q.y)*H; float big=pow(g.y,3.); float sz=H*(mist?.09+.16*g.z:.011+.040*big)*uGrow; al*=mist?.21:mix(1.,.89,big);
   float dist=distance(P,cameraPosition),mn=dist*.0016; if(sz<mn){al*=sz/mn;sz=mn;} sz=min(sz,dist*(mist?.20:.045)); al*=ss(.35,1.4,dist); if(al<.01)return;
   vec4 mv=viewMatrix*vec4(P,1.); vec2 vs=(viewMatrix*vec4(v,0.)).xy; float sp=length(vs),st=mist?0.:min(sp*.030/sz*.5,1.5); vec2 ax=sp>.05?vs/sp:vec2(0.,1.); float an=mist?0.:ss(.1,1.,st); vec2 e=position.xy; float ra=r.x*6.283; vec2 rr=vec2(cos(ra),sin(ra)); ax=normalize(mix(rr,ax,an)); vec2 o=ax*e.y*(1.+st)*sz+vec2(ax.y,-ax.x)*e.x*sz*(1.-.25*an); mv.xy+=o; mv.z+=min(sz*.4,-mv.z*.2);
   gl_Position=projectionMatrix*mv; float c=floor(r.y*16.); vec2 uv=(vec2(mod(c,4.),3.-floor(c/4.))+clamp(e*.5+.5,.01,.99))*.25; vUv=vec4(uv,uv);

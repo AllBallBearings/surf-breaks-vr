@@ -1,4 +1,5 @@
 // Wave field + surfer physics. No rendering code here, so it also runs headless in Node (tools/test-ride.mjs).
+import { WINDS, spectrum } from './conditions.js';
 import { BREAKS, SECTIONS } from './breaks.js';
 export const NC = 192, NP = 96, XM = 6, WB = 3, G = 9.81, NW = 3;
 const SHB = Math.sinh(WB);
@@ -24,11 +25,10 @@ function table(xi, p, hollow) { // bilinear in (label, phase), blended between h
   return row;
 }
 export const P0 = q => q > 0 ? .45 * Math.exp(-q / 3) : .45 + .55 * (1 - Math.exp(q / 3.667));
-// long, low background chop, identical in the shader
-export const CHOP = [[.10, .055, .035, .75], [.07, -.03, .11, 1.05], [.045, .19, .12, 1.5], [.03, .16, -.27, 1.8]];
-
 export class Waves {
-  constructor(key, size, dirPref) {
+  constructor(key, size, dirPref, wind = 'offshore') {
+    this.wind = WINDS[wind]; this.chop = spectrum(wind, BREAKS[key].depth);
+    this.hollow = clamp(BREAKS[key].hollow + this.wind.lift, .08, 1);
     const b = this.b = BREAKS[key]; this.H = b.sizes[size]; this.t = 0;
     this.dir = dirPref === 'left' ? -1 : dirPref === 'right' ? 1 : b.dir; this.both = dirPref === 'natural' && b.both;
     this.c = Math.sqrt(G * 1.75 * this.H) * .98; this.zEnd = 150; this.list = []; this.spacing = Math.max(135, this.H * 13.5);
@@ -37,7 +37,7 @@ export class Waves {
   }
   make(x, i) {
     const b = this.b, H = this.H * (.92 + .16 * Math.random());
-    return { x, H, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .3, fade: 0, hollow: b.hollow, seed: Math.random() * 40, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.8, locked: false, id: i, zEnd: this.zEnd, spit: 99 };
+    return { x, H, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .3, fade: 0, hollow: this.hollow, seed: Math.random() * 40, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.8, locked: false, id: i, zEnd: this.zEnd, spit: 99 };
   }
   step(dt, sx, sz, ready) {
     this.t += dt; let minx = 0;
@@ -53,7 +53,13 @@ export class Waves {
   }
   nearest(x) { let b = this.list[0], d = 1e9; for (const w of this.list) { const q = Math.abs(x - w.x); if (q < d) { d = q; b = w; } } return b; }
   wob(w, z) { return 1.1 * Math.sin(z * .045 + w.seed) + .5 * Math.sin(z * .11 + w.seed * 2); }
-  phase(w, z) { return P0((z - w.zb) * w.dir / w.H) * w.S * (1 - .62 * ss(-15, 40, z * w.dir - w.zEnd)); }
+  // Short oblique groups crossing the crest advance and retard the peel locally.
+  lag(w,z) {
+    const x=z/w.H, t=this.t*Math.sqrt(G/w.H), a=w.seed;
+    return this.wind.lift*.92 + (.55+.49*this.wind.rough)*
+      (.047*Math.sin(x*3.1+a-t*1.76)+.018*Math.sin(x*8.3-a*2+t*2.88)+.007*Math.sin(x*19+a*3-t*4.36));
+  }
+  phase(w, z) { return P0((z - w.zb) * w.dir / w.H + this.lag(w,z)) * w.S * (1 - .62 * ss(-15, 40, z * w.dir - w.zEnd)); }
   hs(w, z) { return w.fade * (1 - .5 * ss(-15, 60, z * w.dir - w.zEnd)) * (1 + .05 * Math.sin(z * .05 + w.seed)); }
   // surface point for a water label (X,z)
   at(X, z, w = this.nearest(X)) {
@@ -64,7 +70,7 @@ export class Waves {
       const r = table(xi, p, w.hollow); P[0] += H * hs * r[0]; P[1] += H * hs * r[1]; TX = [1 + hs * r[4], hs * r[5], 0];
       TZ[0] = H * (hz * r[0] + hs * (r[6] * pz + r[4] * xz)); TZ[1] = H * (hz * r[1] + hs * (r[7] * pz + r[5] * xz)); ao = r[8]; foam = r[9]; thick = r[3];
     }
-    for (const [a, kx, kz, om] of CHOP) { const f = kx * X + kz * z - om * this.t; P[1] += a * Math.sin(f); const d = a * Math.cos(f); TX[1] += d * kx; TZ[1] += d * kz; }
+    for (const [a, kx, kz, om] of this.chop) { const f = kx * X + kz * z - om * this.t; P[1] += a * Math.sin(f); const d = a * Math.cos(f); TX[1] += d * kx; TZ[1] += d * kz; }
     return { P, TX, TZ, N: nrm(cross(TZ, TX)), p, xi, w, foam, ao, thick, hs };
   }
   // is a world point under water / inside the lip? (even-odd test against the cross-section at that z)
@@ -123,7 +129,7 @@ export class Surfer {
       const R = this.ride; R.t += dt; const dir = w.dir, zeta = (this.z - w.zb) * dir / H; this.zeta = zeta;
       // --- section script: the lip speeds up or slows down so the wave barrels and opens around you
       const SC = SECTIONS[W.b.sections]; while (R.t > SC[R.sec][0]) R.sec++; const [, zs, hk] = SC[R.sec];
-      w.hollow += (clamp(W.b.hollow * hk, 0, 1) - w.hollow) * Math.min(1, dt * .7);
+      w.hollow += (clamp(W.hollow * hk, 0, 1) - w.hollow) * Math.min(1, dt * .7);
       // what the surfer is asking for: lean = rail (right +), trim = weight over the nose (+, drive) or the tail (-, stall)
       const lin = clamp(inp.lean, -1, 1), tin = clamp(inp.trim || 0, -1, 1); this.lean += (lin - this.lean) * Math.min(1, dt * 11); this.trim = (this.trim || 0) + (tin - (this.trim || 0)) * Math.min(1, dt * 6);
       const vz = this.v[2] * dir, drive = Math.max(0, this.trim) * ss(2.9, 1.7, zeta), brake = clamp(Math.max(0, -this.trim) + inp.stall, 0, 1), auto = this.level < 2;
@@ -150,8 +156,10 @@ export class Surfer {
       this.v[0] += clamp((c - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.3, -11, 11) * this.assist * (1 - .45 * W1) * dt * (s.p > .3 ? 1 : .4);
       // --- barrel, balance, danger
       const wasB = this.barrel; this.barrel = s.p > .53 && s.p < .8 && w.hollow > .55 && s.xi > .1 && s.xi < 1.05 && s.hs > .6; 
+      // Air gets squeezed out as the opening narrows, before the surfer clears it.
+      if (this.barrel && R.cur > .55 && zeta > -.83 && vz > w.vp && w.spit > 3) w.spit = 0;
       if (this.barrel) { R.barrel += dt; R.cur += dt; R.deep = Math.max(R.deep, -zeta); R.score += dt * 120 * (1 + Math.max(0, -zeta)); }
-      if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
+      if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); if(w.spit > 3) w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
       R.top = Math.max(R.top, len(this.v)); R.score += dt * (4 + Math.min(3, Math.abs(turn)) * sp * 1.9);
       const foam = s.p > .79 && s.foam > .4; this.foamT = foam ? this.foamT + dt : Math.max(0, this.foamT - dt);
       const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 5.5) * .10;

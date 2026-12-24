@@ -4,56 +4,72 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Surf Breaks VR</title>
-<meta name="description" content="First-person big-wave surfing for Meta Quest, in the browser. Paddle with your arms, stand up, and get barrelled at Teahupo'o.">
+<meta name="description" content="Ride the big waves of Tahiti and O‘ahu in first person. Free surf on screen or with a WebXR headset.">
 <link rel="icon" href="data:,">
-<style>
-:root{--ink:#062026;--foam:#f3f7f5;--sun:#f6c177;color-scheme:dark}
-*{box-sizing:border-box;margin:0}
-html,body{height:100%;overflow:hidden;background:var(--ink);color:var(--foam);font:16px/1.45 "Avenir Next","Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-user-select:none;user-select:none}
-#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#load{position:fixed;inset:0;display:grid;place-content:center;gap:14px;background:var(--ink);transition:opacity .8s;text-align:center;padding:24px}#load.off{opacity:0;pointer-events:none}
-#bar{width:220px;height:3px;background:#ffffff26;margin:auto;border-radius:2px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--sun);transition:width .3s}
-#ui{position:fixed;inset:0 auto 0 0;width:min(430px,100%);padding:max(28px,env(safe-area-inset-top)) 28px max(24px,env(safe-area-inset-bottom));overflow:auto;background:linear-gradient(90deg,#04181dd9 0 62%,#04181d00);display:flex;flex-direction:column;gap:18px;transition:opacity .4s,transform .4s}#ui.off{opacity:0;pointer-events:none;transform:translateX(-24px);visibility:hidden}
-h1{font-size:clamp(44px,8vw,64px);line-height:.95;font-weight:600;letter-spacing:-.03em}
-#ui>p{max-width:34ch;color:#d4e4e1}
-.go{display:flex;gap:10px;flex-wrap:wrap}
-button{font:inherit;color:inherit;border:0;border-radius:10px;cursor:pointer;min-height:44px;background:#ffffff1c;padding:8px 14px}button:hover{background:#ffffff30}button:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
-#vr{background:var(--sun);color:#10272b;font-weight:600;font-size:18px;padding:12px 24px}#vr:hover{background:#ffd9a0}#vr:disabled{background:#ffffff1c;color:#a9bfbc;cursor:default}
-#note{font-size:14px;color:#c3d6d3}
-fieldset{border:0;padding:0}legend{font-size:14px;color:#b4cbc8;margin-bottom:6px;padding:0}
-.row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}#o-spot{grid-auto-flow:row;grid-template-columns:1fr 1fr}
-.row button{padding:7px 10px;text-align:left;font-weight:500;line-height:1.2}.row small{display:block;font-weight:400;font-size:12px;color:#b9cfcc;margin-top:3px}
-.row button[aria-pressed=true]{background:var(--foam);color:var(--ink)}.row button[aria-pressed=true] small{color:#3c5a5e}
-#o-skin button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink),0 0 0 5px var(--foam)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-details{color:#d4e4e1}summary{cursor:pointer;min-height:32px}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px;padding-top:6px}dt{color:#fff;font-weight:600}
-#say{position:fixed;left:50%;top:16%;transform:translate(-50%,8px);text-align:center;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;text-shadow:0 2px 18px #02181ecc,0 0 3px #02181e99;width:min(92vw,640px)}#say.on{opacity:1;transform:translate(-50%,0)}#say b{display:block;font-size:clamp(32px,6vw,54px);font-weight:600;line-height:1.05;letter-spacing:-.02em}#say span{white-space:pre-line;font-size:18px}
-#pad,#quit{display:none}.playing #quit{display:block;position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;background:#04181d99}
-@media (pointer:coarse){.playing #pad{display:flex;justify-content:space-between;align-items:end;position:fixed;inset:auto 14px max(18px,env(safe-area-inset-bottom));pointer-events:none}#pad div{display:flex;gap:10px}#pad button{pointer-events:auto;min-width:72px;min-height:72px;border-radius:50%;background:#04181d8c;font-weight:600}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+<link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="crest" viewBox="0 0 48 48"><path fill="currentColor" fill-rule="evenodd" d="M24 1A23 23 0 1 1 24 47A23 23 0 1 1 24 1M4 28C17 27 15 7 34 13Q25 4 14 10Q3 16 4 28M8 36C17 35 22 31 24 24C17 31 11 33 6 33ZM44 23C42 16 31 15 28 22C37 18 40 22 38 26Q36 22 32 25C25 32 37 36 43 29Z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></symbol>
+  <symbol id="cloud" viewBox="0 0 24 24"><path d="M7 19a5.7 5.7 0 0 1-.6-11.3 6.6 6.6 0 0 1 12.5 2.6A4.4 4.4 0 0 1 18 19Z"/></symbol>
+  <symbol id="wind" viewBox="0 0 24 24"><path d="M3 8h8a3 3 0 1 0-3-3M1 12h18a3 3 0 1 0-3-3M4 16h9a3 3 0 1 1-3 3"/></symbol>
+  <symbol id="crowd" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M2 20v-2a7 5 0 0 1 14 0v2M16 4a3.5 3.5 0 0 1 0 7m2 3q4 1 4 6"/></symbol>
+  <symbol id="wave" viewBox="0 0 24 24"><path d="M2 17c7 0 6-12 14-12q5 0 6 6c-5-4-9 3-4 5q2 1 4 0M2 20q3 1 7-1 4 2 7 1"/></symbol>
+</defs></svg>
 <canvas id="c" aria-label="Live view of the surf"></canvas>
-<div id="load"><p>Waiting for the swell</p><div id="bar"><i></i></div></div>
+<div id="load"><svg><use href="#crest"/></svg><p>Waiting for the swell</p><div id="bar"><i></i></div></div>
 <main id="ui" class="off">
-  <h1>Surf Breaks VR</h1>
-  <p>Sit in the lineup at Teahupo'o. Paddle with your own arms, get to your feet, and pull in.</p>
-  <div class="go"><button id="vr" type="button">Surf in VR</button><button id="flat" type="button">Play on this screen</button></div>
-  <p id="note" role="status"></p>
-  <fieldset><legend>Break</legend><div class="row" id="o-spot"></div></fieldset>
-  <fieldset><legend>Swell</legend><div class="row" id="o-size"></div></fieldset>
-  <fieldset><legend>Direction</legend><div class="row" id="o-dir"></div></fieldset>
-  <fieldset><legend>Help</legend><div class="row" id="o-assist"></div></fieldset>
-  <div class="two"><fieldset><legend>Stance</legend><div class="row" id="o-stance"></div></fieldset><fieldset><legend>Comfort vignette</legend><div class="row" id="o-comfort"></div></fieldset></div>
-  <div class="two"><fieldset><legend>Headset picture</legend><div class="row" id="o-sharp"></div></fieldset><fieldset><legend>Wipeouts in VR</legend><div class="row" id="o-tumble"></div></fieldset></div>
-  <fieldset><legend>Skin tone</legend><div class="row" id="o-skin"></div></fieldset>
-  <details><summary>How to surf</summary><dl><dt>Paddle</dt><dd>Reach forward, pull back past your hips. Lie down for real if you have the space.</dd><dt>Stand</dt><dd>Push up and rise fast, or press A or X.</dd><dt>Turn</dt><dd>Tilt your arms like wings, shift your weight, or use a thumbstick. Toward the beach drops you down the face; toward the wave climbs it.</dd><dt>Speed up</dt><dd>Weight forward, or stick forward. You run out ahead of the lip.</dd><dt>Pull back</dt><dd>Weight back, stick back, or drag a hand in the wall. The barrel comes over you.</dd><dt>Pump</dt><dd>Crouch, then extend.</dd><dt>Wipe out</dt><dd>Paddle for the surface once the water lets go. A, X or Space skips it.</dd><dt>Menu</dt><dd>B or Y. Click a stick to recentre.</dd><dt>Keyboard</dt><dd>W paddles, then drives. Space stands. A and D carve, C stalls, S crouches. Drag to look.</dd></dl></details>
+  <header><h1><svg><use href="#crest"/></svg>Surf Breaks <em>VR</em></h1>
+    <button id="watch"><svg viewBox="0 0 20 20"><path fill="currentColor" stroke="none" d="M4 2l13 8-13 8Z"/></svg>Watch ride</button>
+  </header>
+  <div class="settings">
+    <div id="place"><svg><use href="#pin"/></svg><span id="region"></span></div>
+    <div class="location">
+      <h2 id="name"></h2>
+      <button id="prev" aria-label="Previous break"><svg><use href="#arrow"/></svg></button>
+      <button id="next" aria-label="Next break"><svg><use href="#arrow"/></svg></button>
+    </div>
+    <div id="dots" aria-label="Surf breaks"></div>
+    <nav><button data-tab="session" aria-pressed="true">Session</button><button data-tab="surfer">Surfer</button><button data-tab="help">Controls</button></nav>
+    <section id="session">
+      <fieldset><legend>Swell</legend><div class="row" id="o-size"></div></fieldset>
+      <div id="weather"></div>
+      <fieldset><legend>Takeoff</legend><div class="row" id="o-start"></div></fieldset>
+    </section>
+    <section id="surfer" hidden>
+      <div id="settings"></div>
+      <fieldset><legend>Skin tone</legend><div class="row" id="o-skin"></div></fieldset>
+    </section>
+    <section id="help" hidden>
+      <p>In VR, face forward and click a stick to recenter. Clear space for your arms. For seated play, choose assisted takeoff and stick steering.</p>
+      <dl>
+      <dt>Paddle</dt><dd>Pull your arms back, push a stick forward or hold W.</dd>
+      <dt>Stand</dt><dd>Rise or press A / X when you feel the buzz. On screen, press Space.</dd>
+      <dt>Carve</dt><dd>Shift your weight, tilt your arms, use a stick or press A / D. Hold Shift for finer control.</dd>
+      <dt>Drive</dt><dd>Lean forward, push a stick up or press W.</dd>
+      <dt>Stall</dt><dd>Lean back, drag a hand, squeeze a grip, pull a stick back or press C.</dd>
+      <dt>Pump</dt><dd>Crouch and rise. A trigger or S also tucks.</dd>
+      <dt>Look</dt><dd>Drag to look around. Hold Q / E to glance or R to check behind. F centers.</dd>
+      <dt>Wipeout</dt><dd>Paddle up or skip with A / X or Space.</dd>
+      <dt>Menu</dt><dd>B / Y pauses in VR. Esc leaves on screen.</dd></dl>
+    </section>
+    <div class="go">
+      <button id="flat">Play on screen <span>→</span></button>
+      <button id="vr"><svg viewBox="0 0 24 24"><path d="M6 5h12q4 0 4 4v7q0 4-6 2l-3-3h-2l-3 3q-6 2-6-2V9q0-4 4-4Z"/></svg>Surf in VR</button>
+    </div>
+    <p id="note" role="status"></p>
+  </div>
+  <div id="readout"><svg><use href="#wave"/></svg><span id="breakType"></span><i></i><span id="direction"></span></div>
 </main>
 <div id="say" role="status"></div>
-<button id="quit" type="button">Leave the water</button>
-<div id="pad"><div><button type="button" data-key="KeyA">Left</button><button type="button" data-key="KeyD">Right</button></div><div><button type="button" data-key="KeyW">Paddle</button><button type="button" data-key="Space">Stand</button></div></div>
+<button id="quit">Leave the water</button>
+<div id="pad"><div id="rail" aria-label="Slide left or right to carve"><span>‹</span><b></b><span>›</span></div><div id="buttons">
+<button data-key="KeyC">Stall</button><button data-key="KeyS">Tuck</button>
+<button data-key="KeyW">Paddle</button><button data-key="Space">Stand</button></div></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

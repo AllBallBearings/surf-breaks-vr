@@ -16,8 +16,12 @@ vec2 curlN(vec2 p){float e=.12;return vec2(vn(p+vec2(0.,e))-vn(p-vec2(0.,e)),vn(
 const CHURN = `${WAVE}
 // where the wave is tearing the water up right now, and how much foam the surface carries there
 vec3 churn(vec2 q){int w=nearW(q.x);float H=uW0[w].z,xi=(q.x-uW0[w].x-wobv(w,q.y))/H;if(abs(xi)>5.8)return vec3(0.,0.,xi);float p=phs(w,q.y),hs=hsv(w,q.y);
-  float f=mix(textureLod(tC,tuv(xi,p,1.),0.).y,textureLod(tC,tuv(xi,p,0.),0.).y,uW1[w].y);
-  float en=ss(.56,.64,p)*ss(-1.1,-.2,xi)*ss(2.1,1.35,xi)*ss(.15,.5,hs); return vec3(en*(.45+.55*ss(.2,.8,f)),f*ss(.0,.3,hs)*ss(.5,.62,p),xi);}`;
+  vec4 sheet=mix(textureLod(tC,tuv(xi,p,1.),0.),textureLod(tC,tuv(xi,p,0.),0.),uW1[w].y);
+  // The outer fold stretches and sheds air before the impact. Inject bubbles
+  // there and let the existing velocity projection spread them down the face.
+  float tear=sheet.z*(.30+.70*sheet.w)*ss(.33,.49,p)*ss(.1,.54,hs);
+  float f=sheet.y;
+  float en=ss(.56,.64,p)*ss(-1.1,-.2,xi)*ss(2.1,1.35,xi)*ss(.15,.5,hs); return vec3(max(tear*.69,en*(.45+.55*ss(.2,.8,f))),max(.73*tear,f*ss(.0,.3,hs)*ss(.5,.62,p)),xi);}`;
 const pass = (body, uni) => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: uni, vertexShader: 'varying vec2 vQ;void main(){vQ=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: HEAD + body });
 export class Foam {
   constructor(U) {
@@ -26,7 +30,7 @@ export class Foam {
     this.mV = pass(`${NOISE}${CHURN} uniform vec4 uRail,uRailV,uHit; // rail: label x,z, wash, radius
       void main(){vec2 q=lab(),s=vQ+uShift;vec2 v=texture2D(tV,s).xy;v=texture2D(tV,s-v*uDt*uWin.w).xy;v*=exp(-uDt*.16)*(1.-.5*uDt*length(v)*.12);
       vec3 c=churn(q);if(c.x>.01){vec2 g=curlN(q/4.6+vec2(uT*.55,uT*.21))*2.3+curlN(q.yx/1.9+vec2(uT*.9,-uT*.7)).yx*vec2(1.,-1.)*1.25;v+=(g*(1.1+.12*uW0[nearW(q.x)].z)+vec2(1.1,0.)-v)*sat(c.x*uDt*3.6);}
-      v+=curlN(q/9.+uT*.05)*.045*uDt;
+      v+=(curlN(q/9.+uT*.05)*.045+uWind.xy*.013)*uDt;
       vec2 r=q-uRail.xy;float k=exp(-dot(r,r)/(uRail.w*uRail.w));v+=(uRailV.xy+r*uRailV.z)*k*sat(uRail.z*uDt*7.);
       r=q-uHit.xy;float l=length(r);v+=r/max(l,.2)*uHit.z*exp(-l*l/(uHit.w*uHit.w))*uDt*22.;
       float e=ss(0.,.04,vQ.x)*ss(1.,.96,vQ.x)*ss(0.,.04,vQ.y)*ss(1.,.96,vQ.y);gl_FragColor=vec4(clamp(v,-7.,7.)*e,0.,1.);}`, u);

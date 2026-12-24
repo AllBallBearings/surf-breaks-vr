@@ -1,8 +1,12 @@
+import { ScreenInput, curve, damp } from './controls.js';
+import { menu } from './menu.js';
+import { BANDS, options } from './conditions.js';
+import { Sunlight } from './sun.js';
 import * as THREE from 'three';
 import { NW, setTable, Waves, Surfer, clamp, ss, mix } from './sim.js';
-import { BREAKS, SIZE_NAMES, ASSIST_NAMES } from './breaks.js';
+import { BREAKS } from './breaks.js';
 import { Ocean, waveTextures } from './ocean.js';
-import { WaveSpray, SimSpray, Splash, simTextures } from './spray.js';
+import { LipSpray, WaveSpray, SimSpray, Splash, simTextures } from './spray.js';
 import { Foam } from './foam.js';
 import { Wipeout } from './wipeout.js';
 import { World } from './world.js';
@@ -11,9 +15,19 @@ import { Sound } from './audio.js';
 import { Panel } from './hud.js';
 const $ = q => document.querySelector(q), V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), UP = V3(0, 1, 0), args = new URLSearchParams(location.search);
 // ---------- settings ----------
-export const cfg = { spot: 'teahupoo', size: 1, dir: 'natural', assist: 0, stance: 'regular', comfort: true, tumble: false, skin: 1, sharp: 1 };
-try { Object.assign(cfg, JSON.parse(localStorage.getItem('surf-breaks') || '{}')); } catch { } if (!BREAKS[cfg.spot]) cfg.spot = 'teahupoo';
-for (const k in cfg) if (args.has(k)) cfg[k] = typeof cfg[k] === 'number' ? +args.get(k) : args.get(k);
+const defaults = { spot: 'teahupoo', size: 1, dir: 'natural', assist: 0, stance: 'regular', comfort: true, tumble: false, skin: 1, sharp: 1,
+  time:'day', clouds:'scattered', wind:'offshore', crowd:true, start:'lineup', steer:'blend' };
+export const cfg = {...defaults};
+const choices = { spot:Object.keys(BREAKS), size:[0,1,2],dir:['natural','left','right'],assist:[0,1,2],
+  stance:['regular','goofy'],skin:SKINS.map((_,i)=>i),sharp:[0,1],
+  ...Object.fromEntries(Object.entries(options).map(([k,v])=>[k,Object.keys(v)])) };
+let saved={};
+try { saved=JSON.parse(localStorage.getItem('surf-breaks') || '{}') || {}; } catch {}
+for (const [k,d] of Object.entries(defaults)) {
+  const raw=args.get(k) ?? saved[k];
+  const v=typeof d==='number' ? Number(raw) : typeof d==='boolean' && typeof raw==='string' ? !['0','false','off'].includes(raw) : raw;
+  if ((choices[k] || [true,false]).includes(v)) cfg[k]=v;
+}
 const saveCfg = () => { try { localStorage.setItem('surf-breaks', JSON.stringify(cfg)); } catch { } };
 const ENV = { tahiti: { az: -98, el: 36, sun: [3.45, 3.12, 2.48], hor: [.94, 1.05, 1.27], zen: [.15, .30, .64], top: 25, haze: 0 }, oahu: { az: 80, el: 21, sun: [3.65, 3.02, 2.05], hor: [1.10, 1.13, 1.24], zen: [.15, .29, .60], top: 6.6, haze: .04 } };
 // ---------- renderer ----------
@@ -23,44 +37,94 @@ const R = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, powerPrefe
 R.toneMapping = THREE.CustomToneMapping; R.setPixelRatio(Math.min(devicePixelRatio, args.has('test') ? 1 : 1.75)); R.xr.enabled = true; R.xr.setReferenceSpaceType('local-floor'); R.info.autoReset = true;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(78, 1, .06, 6500), rig = new THREE.Group(); rig.add(cam); scene.add(rig);
 const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: { value: null }, tN: { value: null }, tWW: { value: null }, tLace: { value: null }, uBI: { value: new THREE.Matrix4() }, uBD: { value: new THREE.Vector4(.99, .245, 0, 0) }, tReef: { value: null }, tCau: { value: null }, tSky: T, tSplash: { value: null }, tShred: { value: null }, tSim: { value: null }, tTrk: { value: null }, tBoil: { value: null }, tFo: { value: null }, tDi: { value: null }, uFo: { value: new THREE.Vector4(0, 0, 1, 0) }, uW3: { value: [] }, uT: { value: 0 }, uUnder: { value: 0 }, uMurk: { value: 0 }, uW0: { value: [] }, uW1: { value: [] }, uW2: { value: [] }, uReef: { value: new THREE.Vector4() }, uTint: { value: V3(1, 1, 1) }, uSunDir: { value: V3() }, uSunCol: { value: V3() }, uHor: { value: V3() }, uZen: { value: V3() } };
+Object.assign(U,{
+  uChop:{value:Array.from({length:BANDS},()=>new THREE.Vector4())},
+  uWind:{value:new THREE.Vector4()},uWeather:{value:new THREE.Vector4()},uLand:{value:V3()},
+  tGrove:{value:null},tRipple:{value:null},tMountain:{value:null},uPeak:{value:0},uShelter:{value:1},uRailSide:{value:0}
+});
 for (let i = 0; i < NW; i++) for (const k of ['uW0', 'uW1', 'uW2', 'uW3']) U[k].value.push(new THREE.Vector4());
 const sun = new THREE.DirectionalLight('#fff', 3); scene.add(sun, sun.target); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -1.35, right: 1.35, top: 1.35, bottom: -1.35, near: .5, far: 9 }); sun.shadow.normalBias = .014; sun.shadow.bias = -.0006; sun.shadow.radius = 2.5; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
-const ocean = new Ocean(U), world = new World(U), rider = new Rider(U), spray = new WaveSpray(U), burstSim = new SimSpray(U), foam = new Foam(U), wipe = new Wipeout(U), splash = new Splash(U), snd = new Sound(), panel = new Panel();
-scene.add(ocean.mesh, world.group, spray.mesh, burstSim.mesh, splash.mesh, wipe.group); rig.add(panel.mesh); const boardRoot = new THREE.Group(), bodyRoot = new THREE.Group(); boardRoot.add(rider.board); scene.add(boardRoot, bodyRoot);
+const sunlight=new Sunlight(U,scene,sun,R);
+const ocean = new Ocean(U), world = new World(U), rider = new Rider(U), edges = new LipSpray(U), spray = new WaveSpray(U), burstSim = new SimSpray(U), foam = new Foam(U), wipe = new Wipeout(U), splash = new Splash(U), snd = new Sound(), panel = new Panel();
+scene.add(ocean.mesh, world.group, edges.mesh, spray.mesh, burstSim.mesh, splash.mesh, wipe.group); rig.add(panel.mesh); const boardRoot = new THREE.Group(), bodyRoot = new THREE.Group(); boardRoot.add(rider.board); scene.add(boardRoot, bodyRoot);
 // fade + comfort vignette, glued to the eyes
 const veil = new THREE.Mesh(new THREE.SphereGeometry(.3, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, uniforms: { f: { value: 1 }, v: { value: 0 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float f,v;varying vec3 p;void main(){float c=-normalize(p).z;float a=max(f,v*smoothstep(.90,.62,c));if(a<.004)discard;gl_FragColor=vec4(.004,.012,.016,a);}' })); veil.renderOrder = 99; veil.frustumCulled = false; cam.add(veil); const veilU = veil.material.uniforms;
 // ---------- loading ----------
-let loaded = 0; const total = 21, tick = () => { loaded++; const b = $('#bar i'); if (b) b.style.width = loaded / total * 100 + '%'; };
+let loaded = 0; const total = 24, tick = () => { loaded++; const b = $('#bar i'); if (b) b.style.width = Math.min(1,loaded / total) * 100 + '%'; };
 const TL = new THREE.TextureLoader(), tex = async (n, o = {}) => { const t = await TL.loadAsync('assets/' + n); t.colorSpace = o.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = THREE.RepeatWrapping; t.wrapT = o.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = o.an || 1; if (o.data) { t.flipY = false; } tick(); return t; };
+async function loadRipples() {
+  const bytes=new Uint8Array(await (await fetch('assets/ripples.bin')).arrayBuffer());
+  if(bytes.length!==160*160*40*4)throw Error('Incomplete ripple field');
+  const t=new THREE.DataArrayTexture(bytes,160,160,40);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.generateMipmaps=true;
+  t.minFilter=THREE.LinearMipmapLinearFilter;
+  t.magFilter=THREE.LinearFilter;
+  t.needsUpdate=true;
+  U.tRipple.value=t;
+  tick();
+}
 async function loadBoil() { // 32 looping frames of whitewater, unpacked from one sheet into a texture array
   const im = await createImageBitmap(await (await fetch('assets/boil.webp')).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); const d = new Uint8Array(256 * 256 * 4 * 32);
   for (let f = 0; f < 32; f++) d.set(g.getImageData(f % 8 * 256, (f >> 3) * 256, 256, 256).data, f * 262144); const t = new THREE.DataArrayTexture(d, 256, 256, 32); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; tick(); return t;
 }
-const envCache = {}; let env = null;
+const envCache = {}; let envKey, revision=0;
 async function loadEnv(n) { if (envCache[n]) return envCache[n]; const e = ENV[n], [sky, mtn, shore] = await Promise.all([tex(`sky_${n}.webp`, { srgb: 1, clamp: 1 }), tex(`mtn_${n}.webp`, { srgb: 1, clamp: 1, an: 4 }), tex(`shore_${n}.webp`, { srgb: 1, clamp: 1, an: 4 })]); return envCache[n] = { ...e, sky, mtn, shore }; }
 const reefCache = {}; const loadReef = async k => reefCache[k] ||= await tex(`reef_${k}.webp`, { srgb: 1 });
-function applyEnv(e) {
-  env = e; T.value = e.sky; world.mtn.tP.value = e.mtn; world.sho.tP.value = e.shore; world.mtn.uHaze.value = e.haze; const top = Math.tan(e.top * Math.PI / 180) * 3500; world.mtnMesh.scale.y = top * (e.top < 10 ? 1 : 1); world.mtnMesh.position.y = -2;
-  const a = e.az * Math.PI / 180, l = e.el * Math.PI / 180; U.uSunDir.value.set(Math.cos(l) * Math.cos(a), Math.sin(l), Math.cos(l) * Math.sin(a)); U.uSunCol.value.set(...e.sun); U.uHor.value.set(...e.hor); U.uZen.value.set(...e.zen); const m = Math.max(...e.sun); sun.color.setRGB(e.sun[0] / m, e.sun[1] / m, e.sun[2] / m); sun.intensity = m * 1.05;
-  // image-based light for board and body: this sky above, deep water below
-  const P = new THREE.PMREMGenerator(R), s = new THREE.Scene(), b = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: U, toneMapped: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+position,1.);}', fragmentShader: `uniform sampler2D tSky;uniform vec3 uHor,uZen;varying vec3 d;void main(){vec3 n=normalize(d);vec3 c=textureLod(tSky,vec2(atan(n.z,n.x)*.15915494,pow(asin(clamp(n.y,0.,1.))*.63661977,.76923)),3.).rgb*2.;c=mix(vec3(.02,.13,.17)*2.,c,smoothstep(-.12,.02,n.y));gl_FragColor=vec4(c,1.);}` })); s.add(b); scene.environment?.dispose?.(); scene.environment = P.fromScene(s, 0, .1, 100).texture; scene.environmentIntensity = .85; P.dispose();
+const skies = {};
+function applyEnv(e, sky) {
+  world.mtn.tP.value=e.mtn;
+  world.sho.tP.value=e.shore;
+  world.mtn.uHaze.value=e.haze;
+  U.uPeak.value=Math.tan(e.top*Math.PI/180);
+  world.mtnMesh.scale.y=U.uPeak.value*3500+40;
+  world.mtnMesh.position.y=-42;
+  sunlight.set(e,cfg,sky);
 }
 // ---------- game ----------
+let watching=false;
 let W, S, mode = 'menu', auto = true, hero = 0, tm = 0, msg = null, flow = { t: 0 }, yaw = 0, look = { y: 0, p: -.08 }, stats = { rides: 0, barrel: 0, speed: 0, score: 0 }; try { Object.assign(stats, JSON.parse(localStorage.getItem('surf-breaks-best') || '{}')); } catch { }
 const eye = { h: .8 }, axis = V3(0, 1, 0), pointer = { sx: 0, stand: 1.6, max: 0, cx: 0, cz: 0, low: 9, hy: 1.6, hv: 0 }, input = { paddle: 0, turn: 0, popup: false, lean: 0, trim: 0, crouch: 0, stall: 0, hit: false, keepProne: false }, keys = {}; let coached = false, wantPop = 0, hitT = 0, under = 0, shake = 0;
 const touch = matchMedia('(pointer:coarse)').matches, K = (k, t) => touch ? t : k;
 const say = (big, small = '', dur = 4) => { msg = { big, small, t: dur }; panel.message(big, small); const e = $('#say'); e.innerHTML = ''; const b = document.createElement('b'); b.textContent = big; const s = document.createElement('span'); s.textContent = small; e.append(b, s); e.classList.add('on'); };
 const hush = () => { msg = null; panel.clear(); $('#say').classList.remove('on'); };
-async function setup(fresh = true) { const b = BREAKS[cfg.spot], spot = cfg.spot; const [e, rf] = await Promise.all([loadEnv(b.env), loadReef(spot)]); U.tReef.value = rf; if (env !== e) applyEnv(e); lineup(); rider.look(b, b.sections === 'drop' ? 1.32 : 1); rider.tone(cfg.skin); U.uTint.value.set(...b.tint); }
-function lineup() { W = new Waves(cfg.spot, cfg.size, cfg.dir); S = new Surfer(W, auto ? 0 : cfg.assist); const d = W.dir; S.h = [Math.cos(2.35), 0, -Math.sin(2.35) * d]; yaw = rigYaw(S.h); look.y = 0; look.p = -.06; foam.reset(); world.setBreak(W.b, d); wipe.stop(); U.uMurk.value = 0; U.uReef.value.set(W.b.depth, W.b.lagoon, W.zEnd, d); mode = 'play'; flow = { t: 0, told: {} }; input.paddle = 0; under = 0; if (auto) W.list.forEach((w, i) => w.x += 60); }
+async function setup() {
+  const stamp=++revision, spot=cfg.spot, b=BREAKS[spot];
+  const skyName=cfg.clouds==='squall'?'squall':cfg.time==='day'?null:cfg.time;
+  const [e,rf,sky]=await Promise.all([loadEnv(b.env),loadReef(spot),
+    skyName?(skies[skyName] ||= tex('sky_'+skyName+'.webp',{srgb:1,clamp:1})):null]);
+  if(stamp!==revision)return;
+  U.tReef.value=rf;
+  const key=[b.env,cfg.time,cfg.clouds].join('/');
+  if(envKey!==key){applyEnv(e,sky||e.sky);envKey=key;}
+  rider.look(b,b.sections==='drop'?1.32:1);
+  rider.tone(cfg.skin); U.uTint.value.set(...b.tint);
+  lineup();
+}
+function lineup() { W = new Waves(cfg.spot, cfg.size, cfg.dir, cfg.wind);
+  W.chop.forEach((v,i)=>U.uChop.value[i].set(...v));
+  U.uWind.value.set(...W.wind.air,W.wind.rough,W.wind.lift);
+   S = new Surfer(W, auto ? 0 : cfg.assist); const d = W.dir; S.h = [Math.cos(2.35), 0, -Math.sin(2.35) * d]; yaw = rigYaw(S.h); look.y = 0; look.p = -.06; foam.reset(); world.setBreak(W.b, d, cfg.crowd); wipe.stop(); U.uMurk.value = 0; U.uReef.value.set(W.b.depth, W.b.lagoon, W.zEnd, d); mode = 'play'; flow = { t:0,told:{},easy: !auto&&cfg.start==='drop' };
+  if(flow.easy){
+    W.list.forEach((w,i)=>w.x=-W.c*3.8-i*W.spacing);
+    S.h=[1,0,0];yaw=rigYaw(S.h);
+  }
+  if(W.b.both&&cfg.dir==='natural')world.setBreak(W.b,W.list[0].dir,cfg.crowd);
+  screenInput.reset();wantPop=0;seat=bank=acc=0;
+  Object.assign(input,{paddle:0,lean:0,turn:0,trim:0,stall:0,crouch:0,hit:false,popup:false}); under = 0; if(auto)W.list.forEach(w=>w.x+=60);
+  if(cover()){U.uFo.value.set(0,0,0,0);U.tFo.value=U.tDi.value=null;}
+  if(touch)$('#buttons [data-key=KeyW]').textContent='Paddle'; }
 const rigYaw = h => Math.atan2(-h[0], -h[2]); // yaw that points the camera's -Z along h
 let fade = { v: 1, to: 0, cb: null, sp: 1.2 }; const blink = (cb, sp = 5) => { fade.to = 1; fade.cb = cb; fade.sp = sp; };
 const isXR = () => R.xr.isPresenting;
 function onEvent(e) {
   const [k, a] = e.split(':'), vr = isXR();
-  if (k === 'prone') { const go = () => { S.h = [1, 0, 0]; yaw = rigYaw(S.h); look.y = 0; pointer.low = 9; }; vr ? blink(go, 7) : go(); if (!auto) say('Paddle', vr ? 'Long strokes, both arms. Pull the water back past your hips.' : K('Keep holding W', 'Keep holding Paddle'), 2.5); }
-  if (k === 'caught' && !auto) { say('Stand up!', vr ? 'Push up and jump to your feet, or press A' : K('Space', 'Tap Stand'), 1.6); buzz(.8, 120); }
-  if (k === 'ride') { keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.hit(.8, 900, .5); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (S.state === 'ride') say('Lean to carve', isXR() ? 'Tilt your arms or shift your weight. Forward is speed, back is stall.' : 'A and D carve. W drives, C stalls.', 3.5); }, 1100); } }
+  if (k === 'prone' && !flow.easy) { const go = () => { S.h = [1, 0, 0]; yaw = rigYaw(S.h); look.y = 0; pointer.low = 9; }; vr ? blink(go, 7) : go(); if (!auto) say('Paddle', vr ? 'Long strokes, both arms. Pull the water back past your hips.' : K('Keep holding W', 'Keep holding Paddle'), 2.5); }
+  if (k === 'caught' && !auto && !flow.easy) { say('Stand up!', vr ? 'Push up and jump to your feet, or press A' : K('Space', 'Tap Stand'), 1.6); buzz(.8, 120); }
+  if (k === 'ride') { flow.easy=false;input.trim=0;
+    if(touch)$('#buttons [data-key=KeyW]').textContent='Drive';
+    world.setBreak(W.b,S.wave.dir,cfg.crowd);
+     keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.hit(.8, 900, .5); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (!auto && S.state==='ride'&&!panel.menuOn) say('Find your line', isXR()?'Stick to carve · Trigger to tuck · Grip to stall':K('A / D carve · W drives · S tucks · C stalls','Slide to carve · Hold Tuck to get low'),2.4); }, 1100); } }
   if (k === 'barrel' && !auto) buzz(.5, 300);
   if (k === 'exit') { snd.spit(); buzz(1, 350); if (!auto) say('Spat out', `${a} seconds in the barrel`, 2.4); }
   if (k === 'missed' && !auto) say('Missed it', 'Paddle earlier and harder. Another one is coming.', 3);
@@ -81,45 +145,96 @@ const btn = {}; const pressed = (id, v) => { const p = btn[id]; btn[id] = v; ret
 const headL = V3(0, 1.6, 0), headQ = Q(), hands = { left: null, right: null };
 function readXR(frame, dt) {
   const ref = R.xr.getReferenceSpace(), vp = frame.getViewerPose(ref); if (!vp) return; const p = vp.transform.position, o = vp.transform.orientation; const hv = (p.y - pointer.hy) / Math.max(dt, .004); pointer.hv = mix(pointer.hv, hv, .4); headL.set(p.x, p.y, p.z); headQ.set(o.x, o.y, o.z, o.w); pointer.hy = p.y; pointer.hx = p.x; pointer.hz = p.z; pointer.max = Math.max(pointer.max - dt * .004, p.y); if (!pointer.init) { pointer.init = true; pointer.cx = p.x; pointer.cz = p.z; pointer.max = p.y; const e = new THREE.Euler().setFromQuaternion(headQ, 'YXZ'); pointer.yaw0 = e.y; }
-  pointer.low = Math.min(pointer.low + dt * .10, p.y); let sx = 0, sy = 0, thrust = 0, push = 0, wall = 0; const pj = Math.sin(pointer.yaw0), pk = Math.cos(pointer.yaw0), fwd = V3(-pj, 0, -pk), right = V3(pk, 0, -pj); // the surfer's own forward, in room space
+  pointer.low = Math.min(pointer.low + dt * .10, p.y); let sx = 0, sy = 0, squeeze = 0, thrust = 0, push = 0, wall = 0; const pj = Math.sin(pointer.yaw0), pk = Math.cos(pointer.yaw0), fwd = V3(-pj, 0, -pk), right = V3(pk, 0, -pj); // the surfer's own forward, in room space
     for (const h of ['left', 'right']) { const k = ctl.find(c => c.src?.handedness === h); let pos = null, quat = null, joints = null; if (k) { if (k.src.hand && frame.getJointPose) { joints = {}; for (const j of k.src.hand.values()) { const a = frame.getJointPose(j, ref); if (a) { const t = a.transform; joints[j.jointName] = { p: V3(t.position.x, t.position.y, t.position.z), q: Q().set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w) }; } } if (joints.wrist) { pos = joints.wrist.p; quat = joints.wrist.q; } else joints = null; } if (!pos && k.src.gripSpace) { const a = frame.getPose(k.src.gripSpace, ref); if (a) { const t = a.transform; quat = Q().set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w).multiply(HANDQ[h === 'left' ? 0 : 1]); pos = V3(t.position.x, t.position.y, t.position.z).add(V3(0, 0, .085).applyQuaternion(quat)); } } }
-    hands[h] = pos ? { p: pos, q: quat, j: joints, grip: [k.src.gamepad?.buttons[0]?.value || 0, k.src.gamepad?.buttons[1]?.value || 0] } : null; if (!k || !pos) continue;
+    hands[h] = pos ? { p: pos, q: quat, j: joints, grip: [k.src.gamepad?.buttons[0]?.value || 0, k.src.gamepad?.buttons[1]?.value || 0] } : null; if (!k || !pos) { if(k){k.p=null;k.in=false;} continue; }
     const v = k.p ? pos.clone().sub(k.p).divideScalar(Math.max(dt, .004)) : V3(); k.p = pos.clone(); k.pv.lerp(v, .5); const back = -k.pv.dot(fwd), below = headL.y - pos.y, wp = rig.localToWorld(pos.clone());
     const palm = rig.localToWorld(pos.clone().add(V3(0, 0, -.10).applyQuaternion(quat))); let wet = false; if (S.state !== 'ride') wet = palm.y < S.pos[1] + .10; else { k.n = ((k.n || (h === 'left' ? 0 : 2)) + 1) % 4; if (k.n === 0) k.in = W.inside(palm.x, palm.y, palm.z); wet = k.in; }
-    if (S.state !== 'ride' && back > .45 && (wet || (cfg.assist < 2 && below > .28))) { thrust += clamp(back / 1.5, 0, 1); if (!k.stroke) { k.stroke = 1; snd.paddle(back / 2); buzz1(k, .35, 90); for (let i = 0; i < 5; i++) splash.emit(palm.x, S.pos[1] + .05, palm.z, S.v[0] - .8 * Math.random(), .6 + Math.random() * 1.3, S.v[2] + (Math.random() - .5), .05, .26, .55, .8, 3); splash.emit(palm.x, S.pos[1] + .30, palm.z, S.v[0] * .5, .1, S.v[2] * .5, .22, .30, .5, .7, 0, .4, 0); } } else if (back < .1) k.stroke = 0;
-    if (wet && S.state === 'ride') { wall += .6; if (Math.random() < .8) splash.emit(palm.x, palm.y, palm.z, S.v[0] * .55 + (Math.random() - .5), S.v[1] + Math.random() * 1.6, S.v[2] * .45 + (Math.random() - .5), .06, .34, .55, .9, Math.random() < .6 ? 3 : 2); buzz1(k, .28, 30); }
+    if (!panel.menuOn && S.state !== 'ride' && back > .45 && (wet || (cfg.assist < 2 && below > .28))) { thrust += clamp(back / 1.5, 0, 1); if (!k.stroke) { k.stroke = 1; snd.paddle(back / 2); buzz1(k, .35, 90); for (let i = 0; i < 5; i++) splash.emit(palm.x, S.pos[1] + .05, palm.z, S.v[0] - .8 * Math.random(), .6 + Math.random() * 1.3, S.v[2] + (Math.random() - .5), .05, .26, .55, .8, 3); splash.emit(palm.x, S.pos[1] + .30, palm.z, S.v[0] * .5, .1, S.v[2] * .5, .22, .30, .5, .7, 0, .4, 0); } } else if (back < .1) k.stroke = 0;
+    if (!panel.menuOn && wet && S.state === 'ride') { if(cfg.steer==='blend')wall += .6; if (Math.random() < .8) splash.emit(palm.x, palm.y, palm.z, S.v[0] * .55 + (Math.random() - .5), S.v[1] + Math.random() * 1.6, S.v[2] * .45 + (Math.random() - .5), .06, .34, .55, .9, Math.random() < .6 ? 3 : 2); buzz1(k, .28, 30); }
     if (k.pv.y < -.95 && back < .6 && below < .75) push++;
-    const gp = k.src.gamepad; if (gp) { const ax = gp.axes; if (Math.abs(ax[2] || 0) > .15) sx += ax[2]; if (Math.abs(ax[3] || 0) > .15) sy += ax[3]; const id = h; if (pressed(id + 'a', gp.buttons[4]?.pressed)) wantPop = .5; if (pressed(id + 'b', gp.buttons[5]?.pressed)) toggleMenu(); if (gp.buttons[3]?.pressed) recenter(); if (gp.buttons[1]?.pressed && S.state === 'ride') wall += .4; }
+    const gp = k.src.gamepad; if (gp) { const ax = gp.axes; sx+=curve(ax[2]??ax[0]);sy+=curve(ax[3]??ax[1]);
+      squeeze=Math.max(squeeze,gp.buttons[0]?.value||0); const id = h; if (pressed(id + 'a', gp.buttons[4]?.pressed)) wantPop = .5; if (pressed(id + 'b', gp.buttons[5]?.pressed)) toggleMenu(); if (pressed(id+'stick',gp.buttons[3]?.pressed)) recenter();
+      if(S.state==='ride')wall+=(gp.buttons[1]?.value||0)*.49; }
     k.line.visible = panel.menuOn; }
   if (S.state === 'prone' && S.caught && ((p.y - pointer.low > .19 && pointer.hv > .22) || push >= 2)) wantPop = .4;
-  input.paddle = Math.max(input.paddle - dt * .55, clamp(thrust * .75, 0, 1)); input.turn = -clamp(sx, -1, 1);
+  input.paddle = Math.max(input.paddle - dt * .55, clamp(Math.max(thrust * .75,-sy), 0, 1)); input.turn = -clamp(sx, -1, 1);
   // Three comfortable ways to steer, all at once: shift your weight, tilt your arms like wings, or use a stick.
   const riding = S.state === 'ride', ex = p.x - pointer.cx, ez = p.z - pointer.cz, off = ex * right.x + ez * right.z, along = ex * fwd.x + ez * fwd.z, settle = riding && S.ride.t > 1.1 ? dt / 16 : Math.min(1, dt * 5); pointer.cx += ex * settle; pointer.cz += ez * settle;
   const dz = (x, d, r) => Math.sign(x) * clamp((Math.abs(x) - d) / r, 0, 1); let tilt = 0; if (riding && hands.left && hands.right && !ctl.some(c => c.in)) tilt = dz(hands.left.p.y - hands.right.p.y, .13, .34);
-  const body = dz(off, .018, .115); input.lean = clamp(body + tilt * .8 + sx * 1.15, -1, 1); input.trim = clamp(dz(along, .03, .13) - sy * 1.15, -1, 1);
-  input.crouch = clamp((pointer.max - .08 - p.y) / .38, 0, 1); input.stall = clamp(wall, 0, 1); if (panel.menuOn) for (const o of ctl) if (o.src) panel.hover(ray(o));
+  const blend=cfg.steer==='blend';
+  const body=blend?dz(off,.026,.14)+tilt*.74:0;
+  const weight=blend?dz(along,.039,.155):0;
+  input.lean=damp(input.lean,clamp(body+sx,-1,1),15,dt);
+  input.trim=damp(input.trim,clamp(weight-sy,-1,1),12,dt);
+  input.crouch=clamp(Math.max((pointer.max-.08-p.y)/.38,squeeze),0,1);
+  input.stall=damp(input.stall,clamp(wall,0,1),12,dt);
+  if (panel.menuOn) for (const o of ctl) if (o.src) panel.hover(ray(o));
 }
 const buzz1 = (k, i, ms) => { try { k.src?.gamepad?.hapticActuators?.[0]?.pulse?.(i, ms); } catch { } };
 function recenter() { const e = new THREE.Euler().setFromQuaternion(headQ, 'YXZ'); pointer.yaw0 = e.y; pointer.cx = headL.x; pointer.cz = headL.z; }
-function toggleMenu(v = !panel.menuOn) { panel.menu(v, cfg, menuPick); if (v) hush(); }
-function menuPick(k) { if (k === 'go') { toggleMenu(false); saveCfg(); blink(() => setup().then(intro), 4); return; } cycle(k); panel.menu(true, cfg, menuPick); }
-const spots = Object.keys(BREAKS); function cycle(k) { if (k === 'spot') cfg.spot = spots[(spots.indexOf(cfg.spot) + 1) % spots.length]; if (k === 'size') cfg.size = (cfg.size + 1) % 3; if (k === 'dir') cfg.dir = { natural: 'left', left: 'right', right: 'natural' }[cfg.dir]; if (k === 'assist') cfg.assist = (cfg.assist + 1) % 3; if (k === 'stance') cfg.stance = cfg.stance === 'regular' ? 'goofy' : 'regular'; if (k === 'comfort') cfg.comfort = !cfg.comfort; if (k === 'tumble') cfg.tumble = !cfg.tumble; if (k === 'skin') { cfg.skin = (cfg.skin + 1) % SKINS.length; rider.tone(cfg.skin); } saveCfg(); }
-const intro = () => { if (!auto) say(W.b.name, isXR() ? 'Look out to sea. When a set wave stands up, start paddling.' : K('Watch the horizon. Hold W to paddle when a wave comes.', 'Watch the horizon. Hold Paddle when a wave comes.'), 6); };
+let initialSettings;
+function toggleMenu(v=!panel.menuOn) {
+  if(v){initialSettings={...cfg};hush();}
+  else if(panel.menuOn&&initialSettings)Object.assign(cfg,initialSettings);
+  panel.menu(v,cfg,menuPick);
+  for(const o of ctl)o.line.visible=v&&!!o.src;
+}
+function menuPick(k) {
+  if(k==='go'){
+    initialSettings=null;toggleMenu(false);saveCfg();buildUI();
+    blink(()=>setup().then(intro),5);return;
+  }
+  cycle(k);panel.menu(true,cfg,menuPick);
+}
+
+function cycle(k) {
+  const list=choices[k];
+  cfg[k]=list?list[(list.indexOf(cfg[k])+1)%list.length]:!cfg[k];
+}
+const intro = () => { if(!auto&&flow.easy){say(W.b.name,'Assisted takeoff · Look down the line',2.5);return;}
+  if (!auto) say(W.b.name, isXR() ? 'Look out to sea. When a set wave stands up, start paddling.' : K('Watch the horizon. Hold W to paddle when a wave comes.', 'Watch the horizon. Hold Paddle when a wave comes.'), 6); };
 // ---------- flat-screen input ----------
-addEventListener('keydown', e => { if (e.repeat) return; keys[e.code] = 1; if (e.code === 'Space') { wantPop = .4; e.preventDefault(); } if (e.code === 'Escape') quit(); }); addEventListener('keyup', e => keys[e.code] = 0); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
-let drag = null; $('#c').addEventListener('pointerdown', e => drag = [e.clientX, e.clientY]); addEventListener('pointerup', () => drag = null); addEventListener('pointermove', e => { if (drag) { look.y -= (e.clientX - drag[0]) * .004; look.p = clamp(look.p - (e.clientY - drag[1]) * .004, -1.4, 1.2); drag = [e.clientX, e.clientY]; } });
-for (const b of document.querySelectorAll('[data-key]')) { const k = b.dataset.key; b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = 1; if (k === 'Space') wantPop = .4; }); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => keys[k] = 0); }
-function readKeys(dt) { const a = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0); input.paddle = keys.KeyW || keys.ArrowUp ? .85 : Math.max(0, input.paddle - dt * 1.4); input.turn = a; input.lean += (-a - input.lean) * Math.min(1, dt * 6); input.crouch += ((keys.ShiftLeft || keys.KeyS || keys.ArrowDown ? 1 : S.barrel ? .6 : .15) - input.crouch) * Math.min(1, dt * 7); input.trim += ((keys.KeyW || keys.ArrowUp ? 1 : keys.KeyC ? -1 : 0) - input.trim) * Math.min(1, dt * 6); input.stall = 0; }
+const cover=()=>auto&&!watching&&(!args.has('test')||args.has('cover'));
+const screenInput=new ScreenInput($('#c'),keys,look,()=>wantPop=.48,quit,()=>!cover()&&!isXR());
 // ---------- frame ----------
 const m4 = new THREE.Matrix4(), bq = Q(), eyeW = V3(), fwdW = V3(), tmp = V3(); let acc = 0, vig = 0, smoothY = 0, seat = 0, bank = 0, strokeT = 0; const viewQ = Q(), bodyQ = Q(); const bX = V3(), bY = V3(), bZ = V3(), bO = V3(), lookQ = Q();
+// Travel with a peeling section, looking back at it from the channel. The menu uses
+// the actual water and air shaders, with no camera motion tied to the headset.
+function showBreak(dt) {
+  const w=W.list[0],d=W.dir,H=W.H;
+  W.t+=dt;
+  Object.assign(w,{x:0,zb:0,dir:d,fade:1,S:1,spit:99});
+  // Fix the preview peak across lighting and wind changes so the settings can be compared.
+  w.seed=1.32;w.H=W.H;
+  const x=W.wob(w,0);
+  S.pos=[x+.5*H,0,0];S.X=x+.5*H;S.z=0;
+  push();sunlight.step(W.t,{hs:0,ao:1});
+  U.uUnder.value=U.uBD.value.z=0;
+  ocean.mesh.visible=edges.mesh.visible=spray.mesh.visible=burstSim.mesh.visible=true;
+  boardRoot.visible=bodyRoot.visible=splash.mesh.visible=false;
+  const portrait=cam.aspect<1;
+  const zoom=1.45+(6.5-H)*.046;
+  rig.rotation.set(0,0,0);
+  rig.position.set(x+zoom*H,H*(.31+.023*Math.sin(tm*.67)),d*H*(zoom+.12*Math.cos(tm*.31)));
+  cam.position.set(0,0,0);
+  cam.lookAt(x+H*(.49-(portrait?0:.64*d)),H*.41,-.94*H*d);
+  world.step(tm,W,x,0,false);
+  veilU.f.value=fade.v;veilU.v.value=0;
+}
 function frameStep(dt, frame) {
   tm += dt; const xr = isXR(); fade.v = clamp(fade.v + Math.sign(fade.to - fade.v) * dt * fade.sp, 0, 1); if (fade.v >= 1 && fade.to === 1) { fade.to = 0; const c = fade.cb; fade.cb = null; c?.(); } if (msg && (msg.t -= dt) < 0) hush();
-  if (auto) autopilot(); else if (xr && frame) readXR(frame, dt); else if (!xr) readKeys(dt); if (!auto) { input.popup = wantPop > 0 && S.state === 'prone'; wantPop -= dt; } const paused = panel.menuOn && xr; if (paused) { input.paddle = 0; }
+  if(cover()){showBreak(dt);return;}
+  boardRoot.visible=bodyRoot.visible=splash.mesh.visible=true;
+  if (auto) autopilot(); else if (xr && frame) readXR(frame, dt); else if (!xr) screenInput.read(dt,input,S); if (!auto) { input.popup = wantPop > 0 && S.state === 'prone'; wantPop -= dt; } const paused = panel.menuOn && xr; if (paused) {input.paddle=0;wantPop=0;panel.step(dt,headL,headQ,true);return;}
+  if(flow.easy&&mode==='play'){
+    input.paddle=.85;input.turn=0;input.popup=S.state==='prone'&&S.caught;
+  }
   // --- simulate
   if (S.state === 'ride') { hitT -= dt; if (hitT <= 0) { hitT = .04; input.hit = S.ride.t > 1 && W.inside(eyeW.x, eyeW.y, eyeW.z); } } else input.hit = false;
   if (mode === 'out') { input.paddle = 0; }
   acc += dt; const h = 1 / 144; let n = 0; while (acc >= h && n < 8) { acc -= h; n++; if (mode === 'play') { for (const e of S.step(h, input)) { onEvent(e); if (mode !== 'play') break; } } else W.step(h, S.pos[0], S.z, false); } if (n >= 8) acc = 0;
-  const s = S.s; if (mode === 'play' && !auto && S.state !== 'ride') coach();
+  const s = S.s; if (mode === 'play' && !auto && !flow.easy && S.state !== 'ride') coach();
   if (mode === 'wipe') { flow.t += dt; input.swim = input.paddle;
     for (const e of wipe.step(dt, input)) { const lbl = foam.u.uHit.value;
       if (e === 'impact' || e === 'dunk') { snd.splash(); snd.thud(e === 'impact' ? 1.2 : .8); buzz(1, 450); S.pos = wipe.p.toArray(); burst(26); lbl.set(wipe.p.x, wipe.p.z, 1, 2.6); }
@@ -131,18 +246,19 @@ function frameStep(dt, frame) {
   if (mode === 'out') { flow.t += dt; const a = W.at(S.X, S.z), wv = S.v; for (let i = 0; i < 3; i++) wv[i] *= Math.exp(-dt * .55); S.X += wv[0] * dt * .8; S.z += wv[2] * dt; S.s = a; S.pos = a.P.slice(); S.N = a.N; if (flow.t > .8 && !flow.shown && !auto) showResult(); if (flow.t > (auto ? 3.5 : 6.5)) { flow.t = -99; blink(() => { hush(); lineup(); }, 1.6); } }
   if (mode === 'play' && S.state !== 'ride' && Math.abs(S.pos[0]) > 45 && !fade.cb) blink(() => { lineup(); if (!auto) say('Back in the lineup', '', 2); }, 2);
   push();
+  sunlight.step(W.t,S.s);
   // --- board
   const N = S.N || [0, 1, 0], hd = S.h, stt = S.state, riding = stt === 'ride'; tmp.set(...N); let X = V3(...hd); const L = rider.len || 1;
   if (mode !== 'wipe' && W.list.length) { // follow the chord of the surface along the board, so it bridges the curve of the face instead of cutting it
     const w = W.nearest(S.X), rch = .62 * L, step = (sg) => { const a = S.s, t1 = a.TX, t2 = a.TZ, A = t1[0] * t1[0] + t1[1] * t1[1], B = t1[0] * t2[0] + t1[1] * t2[1], C = t2[0] * t2[0] + t2[1] * t2[1] + 1, e = (hd[0] * t1[0] + hd[1] * t1[1]) * sg * rch, f = (hd[0] * t2[0] + hd[1] * t2[1] + hd[2]) * sg * rch, D = A * C - B * B || 1; return W.at(S.X + clamp((e * C - f * B) / D, -1.3, 1.3), S.z + clamp((f * A - e * B) / D, -1.3, 1.3), w).P; };
     const a = step(1), b = step(-1), ch = V3(a[0] - b[0], a[1] - b[1], a[2] - b[2]).normalize(); if (ch.dot(X) > .6) X = ch; const mid = V3((a[0] + b[0]) / 2 - S.pos[0], (a[1] + b[1]) / 2 - S.pos[1], (a[2] + b[2]) / 2 - S.pos[2]).dot(tmp); seat += (clamp(mid, -.02, .16) - seat) * Math.min(1, dt * 14); }
-  const Z = X.clone().cross(tmp).normalize(), Y = Z.clone().cross(X).normalize(); m4.makeBasis(X, Y, Z); const rollT = riding ? clamp(S.lean * .42 + (S.turnRate || 0) * -.055, -.62, .62) : stt === 'sit' ? .03 * Math.sin(tm * 1.1) : .035 * Math.sin(tm * 5) * input.paddle; bank += (rollT - bank) * Math.min(1, dt * 9); const pitch = riding ? .045 + clamp(-(S.trim || 0), -.4, 1) * .075 : stt === 'sit' ? .075 : .04;
+  const Z = X.clone().cross(tmp).normalize(), Y = Z.clone().cross(X).normalize(); m4.makeBasis(X, Y, Z); const rollT = riding ? clamp(S.lean * .42 + (S.turnRate || 0) * -.055, -.62, .62) : stt === 'sit' ? .03 * Math.sin(tm * 1.1) : .035 * Math.sin(tm * 5) * input.paddle; bank += (rollT - bank) * Math.min(1, dt * 9); const pitch = riding ? .036 + clamp(-(S.trim || 0), -.4, 1) * .064 : stt === 'sit' ? .051 : .026;
   bq.setFromRotationMatrix(m4).multiply(Q().setFromAxisAngle(V3(1, 0, 0), bank)).multiply(Q().setFromAxisAngle(V3(0, 0, 1), pitch));
-  boardRoot.quaternion.slerp(bq, 1 - Math.exp(-dt * 20)); const lift = seat + (riding ? .055 + Math.abs(bank) * .10 : stt === 'sit' ? .045 : .035); boardRoot.position.set(S.pos[0], S.pos[1], S.pos[2]).addScaledVector(Y, lift); boardRoot.visible = true; if (mode === 'wipe') { boardRoot.position.copy(wipe.bp); boardRoot.quaternion.copy(wipe.bq); } rider.cord.visible = rider.cuff.visible = mode !== 'wipe';
-  boardRoot.updateMatrixWorld(); U.uBI.value.copy(boardRoot.matrixWorld).invert(); U.uBD.value.set(.99 * L, .245, mode !== 'wipe' ? 1 : 0, riding ? clamp((S.vr || 0) / 14, 0, 1) : stt === 'prone' ? .55 * input.paddle : .06);
+  boardRoot.quaternion.slerp(bq, 1 - Math.exp(-dt * 20)); const lift = seat + (riding ? .009 + Math.abs(bank) * .042 : stt === 'sit' ? -.009 : .001); boardRoot.position.set(S.pos[0], S.pos[1], S.pos[2]).addScaledVector(Y, lift); boardRoot.visible = true; if (mode === 'wipe') { boardRoot.position.copy(wipe.bp); boardRoot.quaternion.copy(wipe.bq); } rider.cord.visible = rider.cuff.visible = mode !== 'wipe';
+  boardRoot.updateMatrixWorld(); U.uBI.value.copy(boardRoot.matrixWorld).invert(); U.uRailSide.value=bank; U.uBD.value.set(.99 * L, .245 * (1+(L-1)*.25), mode !== 'wipe' ? 1 : 0, riding ? clamp((S.vr || 0) / 14, 0, 1) : stt === 'prone' ? .55 * input.paddle : .06);
   // --- eyes and rig
   const st = S.state, target = st === 'sit' ? .84 : st === 'prone' ? .44 : st === 'wipe' ? .4 : 0; axis.lerp(tmp.set(0, 1, 0).lerp(Y, st === 'ride' ? .42 : .15).normalize(), 1 - Math.exp(-dt * 7)); let ey;
-  if (xr) { const seated = Math.max(0, 1.52 - pointer.max); ey = st === 'ride' || st === 'out' ? pointer.hy + seated : target + (pointer.hy - pointer.max) * (st === 'sit' ? .6 : 1) * 0 + clamp(pointer.hy - (pointer.ref ?? pointer.hy), -.16, .5); if (pointer.st !== st) { pointer.st = st; pointer.ref = pointer.hy; } pointer.ref = mix(pointer.ref, pointer.hy, dt * .35); } else ey = st === 'ride' || st === 'out' ? 1.50 - .42 * input.crouch - .10 * Math.abs(S.lean || 0) : target;
+  if (xr) { const seated = Math.max(0, 1.52 - pointer.max); ey = st === 'ride' || st === 'out' ? pointer.hy + seated - Math.max(0,.40*input.crouch-(pointer.max-pointer.hy)) : target + (pointer.hy - pointer.max) * (st === 'sit' ? .6 : 1) * 0 + clamp(pointer.hy - (pointer.ref ?? pointer.hy), -.16, .5); if (pointer.st !== st) { pointer.st = st; pointer.ref = pointer.hy; } pointer.ref = mix(pointer.ref, pointer.hy, dt * .35); } else ey = st === 'ride' || st === 'out' ? 1.50 - .42 * input.crouch - .10 * Math.abs(S.lean || 0) : target;
   eye.h += (ey - eye.h) * (1 - Math.exp(-dt * (xr && st === 'ride' ? 9 : 6))); if (xr && st === 'ride' && Math.abs(ey - eye.h) < .12) eye.h = ey;
   let gy; if (st === 'ride') { const down = rigYaw([0, 0, S.wave.dir]), hy = rigYaw([hd[0], 0, hd[2]]), k = S.barrel ? .84 : .58; let d = down - hy; d = Math.atan2(Math.sin(d), Math.cos(d)); gy = hy + d * k; } else gy = rigYaw([hd[0], 0, hd[2]]); if (mode !== 'wipe') { let d = gy - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += clamp(d * 3.0, -1.5, 1.5) * dt; }
   eyeW.set(S.pos[0], S.pos[1], S.pos[2]).addScaledVector(Y, lift + .03).addScaledVector(axis, eye.h); if (st === 'sit') eyeW.addScaledVector(X, -.16); if (st === 'prone') eyeW.addScaledVector(X, .12);
@@ -150,7 +266,7 @@ function frameStep(dt, frame) {
     if (xr) { rig.quaternion.copy(viewQ).multiply(lookQ.setFromAxisAngle(UP, -(pointer.yaw0 || 0))); rig.position.copy(eyeW).sub(tmp.copy(headL).applyQuaternion(rig.quaternion)); }
     else { rig.quaternion.copy(viewQ); rig.position.copy(eyeW); cam.position.set(0, 0, 0); cam.rotation.set(look.p + j() * .5, look.y + j() * .5, 0, 'YXZ'); } }
   else if (xr) { const y = yaw - (pointer.yaw0 || 0); rig.rotation.set(0, y, 0); tmp.set(pointer.cx, headL.y, pointer.cz).applyAxisAngle(UP, y); if (st !== 'ride') tmp.set(headL.x, headL.y, headL.z).applyAxisAngle(UP, y); rig.position.copy(eyeW).sub(tmp); if (st === 'ride') eyeW.add(tmp.set(headL.x - pointer.cx, 0, headL.z - pointer.cz).applyAxisAngle(UP, y)); fwdW.set(0, 0, -1).applyQuaternion(headQ).applyAxisAngle(UP, y); }
-  else { rig.rotation.set(0, 0, 0); rig.position.copy(eyeW); const roll = st === 'ride' ? -S.lean * .10 : 0; cam.position.set(0, 0, 0); cam.rotation.set(look.p + (st === 'ride' ? -.02 : 0), yaw + look.y, roll, 'YXZ'); fwdW.set(0, 0, -1).applyEuler(cam.rotation); if (!drag && st === 'ride') { look.y *= Math.exp(-dt * .8); } }
+  else { rig.rotation.set(0, 0, 0); rig.position.copy(eyeW); const roll = st === 'ride' ? -S.lean * .10 : 0; cam.position.set(0, 0, 0); cam.rotation.set(look.p + (st === 'ride' ? -.02 : 0), yaw + look.y + screenInput.glance, roll, 'YXZ'); fwdW.set(0, 0, -1).applyEuler(cam.rotation);  }
   // --- foam solver: the board carves its own wash into it
   { const rl = foam.u.uRail.value, rv = foam.u.uRailV.value, wt = S.water || [0, 0, 0]; rl.set(S.X, S.z, boardRoot.visible && mode !== 'wipe' ? U.uBD.value.w : 0, .42 + .40 * Math.abs(S.lean || 0)); rv.set((S.v[0] - wt[0]) * .10, (S.v[2] - wt[2]) * .10, 1.6, 0); if (foam.on) foam.step(R, dt, S.X, S.z, xr); }
   // --- body: solved in world axes around the board, so nothing ever twists with the rig
@@ -159,7 +275,7 @@ function frameStep(dt, frame) {
     bX.set(0, 0, -1).applyQuaternion(bodyQ); bY.set(0, 1, 0).applyQuaternion(bodyQ); bZ.set(1, 0, 0).applyQuaternion(bodyQ); rider.body.bias.value = 0; rider.body.near.value = xr ? .17 : .30; rider.body.pose({ state: 'tumble', X: bX, Y: bY, Z: bZ, O: bO.set(0, 0, 0), eye: V3(), look: lookQ, hands: hs, stand: 1.62, dt, t: tm, power: wipe.up ? .25 : .25 + .75 * wipe.power }); }
   else { bodyRoot.position.copy(boardRoot.position); bX.set(1, 0, 0).applyQuaternion(boardRoot.quaternion); bY.set(0, 1, 0).applyQuaternion(boardRoot.quaternion); bZ.set(0, 0, 1).applyQuaternion(boardRoot.quaternion); const bst = st === 'wipe' ? 'ride' : st, deck = bst === 'ride' || bst === 'out' ? .062 : .055; bO.copy(bY).multiplyScalar(deck); strokeT += dt * (.15 + input.paddle * .95); const rel = eyeW.clone().sub(bodyRoot.position); let hs = null;
     if (xr) { rig.updateMatrixWorld(); lookQ.copy(headQ).premultiply(rig.quaternion); hs = {}; const cv = v => rig.localToWorld(v.clone()).sub(bodyRoot.position); for (const h of ['left', 'right']) if (hands[h]) { const a = hands[h], o = hs[h] = { p: cv(a.p), q: a.q.clone().premultiply(rig.quaternion), grip: a.grip }; if (a.j) { o.j = {}; for (const n in a.j) o.j[n] = { p: cv(a.j[n].p) }; } } } else lookQ.setFromEuler(cam.rotation);
-    rider.body.bias.value = bst === 'sit' ? 0 : .10; rider.body.near.value = xr ? .17 : bst === 'ride' || bst === 'out' ? .40 : .20; rider.pose({ state: bst === 'out' ? 'ride' : bst, X: bX, Y: bY, Z: bZ, O: bO, eye: rel, look: lookQ, hands: hs, goofy: cfg.stance === 'goofy', crouch: input.crouch, stand: xr ? clamp(Math.max(pointer.max, 1.5), 1.45, 1.9) : 1.62, dt, t: tm, stroke: strokeT, lean: S.lean || 0 }); }
+    rider.body.bias.value = .008; rider.body.near.value = .035; rider.pose({ state: bst === 'out' ? 'ride' : bst, X: bX, Y: bY, Z: bZ, O: bO, eye: rel, look: lookQ, hands: hs, goofy: cfg.stance === 'goofy', crouch: input.crouch, stand: xr ? clamp(Math.max(pointer.max, 1.5), 1.45, 1.9) : 1.62, dt, t: tm, stroke: strokeT, length:L, trim:S.trim, lean: S.lean || 0 }); }
   sun.target.position.copy(boardRoot.position).addScaledVector(UP, .5); sun.position.copy(sun.target.position).addScaledVector(U.uSunDir.value, 4.5); sun.target.updateMatrixWorld();
   // --- spray and foam from the board
   const sp = S.vr || 0; if (st === 'ride' && mode === 'play') { const tr = Math.abs(S.turnRate || 0), q = clamp((tr - .5) * .55 + Math.abs(S.slip) * .10, 0, 1) * clamp(sp / 10, 0, 1), side = -Math.sign(bank || 1), J = () => Math.random() - .5, tail = -.62 * L; // buried rail throws a fan off the back of the board
@@ -168,43 +284,61 @@ function frameStep(dt, frame) {
     if (Math.random() < clamp(sp / 16, 0, 1) * dt * 40) { const e = Math.random() < .5 ? 1 : -1, x = .30 + J() * .4; splash.emit(boardRoot.position.x + bX.x * x + bZ.x * .22 * e, boardRoot.position.y + bX.y * x + .02, boardRoot.position.z + bX.z * x + bZ.z * .22 * e, S.v[0] * .72 + bZ.x * e * 1.2, S.v[1] * .6 + .7, S.v[2] * .72 + bZ.z * e * 1.2, .05, .22, .4, .75, 3); }
     if (tr > 1.6 && Math.random() < .25) buzz(clamp(tr / 9, .1, .45), 40); if (S.foamT > 0) buzz(.6, 50); }
   if (st !== 'ride' && !xr && input.paddle > .3 && Math.random() < dt * 5) { const e = Math.random() < .5 ? 1 : -1, o = bX.clone().multiplyScalar(.45).addScaledVector(bZ, .34 * e).add(boardRoot.position); splash.emit(o.x, o.y + .24, o.z, S.v[0] * .4, .1, S.v[2] * .4, .22, .28, .5, .8, 0, .4, 0); } splash.step(dt); world.step(tm, W, eyeW.x, eyeW.z, !!under);
-  { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = spray.mesh.visible = !under; } // nothing beyond the foam can be seen, so do not draw it
+  { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = edges.mesh.visible=spray.mesh.visible = !under; } // nothing beyond the foam can be seen, so do not draw it
   // --- sound
   const w = W.list[hero], bz = clamp(eyeW.z, ...[w.zb - w.dir * w.H, w.zb - w.dir * 90].sort((a, b) => a - b)), bx = w.x + w.H * .8, pw = ss(.42, .75, W.phase(w, bz)) * w.fade; U.uUnder.value = under ? 1 : 0; snd.step({ h: eyeW.toArray(), f: fwdW.toArray(), b: [bx, 1, bz], power: pw, speed: st === 'ride' ? sp : Math.hypot(...S.v), barrel: S.barrel && mode === 'play', under: !!under, wet: st === 'ride' || st === 'prone' ? 1 : .15 }); const q = Math.hypot(bx - eyeW.x, bz - eyeW.z); if (w.lastP < .3 && pw > .3) { snd.hit(1.1, 160, 2.2, 'lowpass', .5, 45); } w.lastP = pw;
   // --- comfort, fade, panel
   vig += ((cfg.comfort && xr && mode === 'wipe' ? .85 * wipe.power : cfg.comfort && xr && st === 'ride' ? clamp(Math.abs(yaw - (vig.y || yaw)) * 0 + (R.lastYaw !== undefined ? Math.abs(yaw - R.lastYaw) / dt * .9 : 0) + Math.max(0, -S.v[1] - 3) * .12, 0, .85) : 0) - vig) * Math.min(1, dt * 5); R.lastYaw = yaw; veilU.f.value = fade.v; veilU.v.value = vig; panel.step(dt, headL, headQ, xr);
 }
 function push() { // hand the wave field to the GPU
-  U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / W.b.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, 0, 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
+  U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / w.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, 0, 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); edges.mat.uniforms.uHero.value = spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
 }
 function coach() { const w = W.list.filter(w => w.x < S.pos[0]).sort((a, b) => b.x - a.x)[0]; if (!w || msg) return; const ta = (S.pos[0] - w.x - w.H * .5) / W.c; if (ta < 15 && ta > 8 && !flow.told['s' + w.id]) { flow.told['s' + w.id] = 1; say('Set on the horizon', 'Get ready', 2.5); } if (ta < 6 && ta > 1.5 && S.state === 'sit' && !flow.told['p' + w.id]) { flow.told['p' + w.id] = 1; say('Go! Paddle!', isXR() ? 'Lean down over the board and stroke' : K('Hold W', 'Hold Paddle'), 2.5); buzz(.5, 150); } }
 // ---------- XR session ----------
 let session = null; async function enterVR() {
   try { snd.start(); session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'layers'] }); } catch (e) { $('#note').textContent = 'The headset refused the session: ' + e.message; return; }
   R.xr.setFramebufferScaleFactor(cfg.sharp ? 1.0 : .8); await R.xr.setSession(session); R.xr.setFoveation(.7); try { const r = session.supportedFrameRates; if (r && r.includes(72)) await session.updateTargetFrameRate(72); } catch { }
-  pointer.init = false; perf.n = perf.slow = perf.lvl = 0; burstSim.mesh.geometry.instanceCount = Math.floor(burstSim.n * .5); burstSim.mat.uniforms.uGrow.value = 1.25; auto = false; $('#ui').classList.add('off'); await setup(); toggleMenu(false); intro(); session.addEventListener('end', () => { session = null; burstSim.mesh.geometry.instanceCount = burstSim.n; burstSim.mat.uniforms.uGrow.value = 1; toMenu(); });
+  pointer.init = false; pointer.st=null;pointer.ref=undefined; perf.n = perf.slow = perf.lvl = 0; edges.mesh.geometry.instanceCount=Math.floor(edges.n*.54);burstSim.mesh.geometry.instanceCount = Math.floor(burstSim.n * .5); burstSim.mat.uniforms.uGrow.value = 1.25; auto = false; $('#ui').classList.add('off'); await setup(); toggleMenu(false); intro(); session.addEventListener('end', () => { session = null; edges.mesh.geometry.instanceCount=edges.n;spray.mesh.geometry.instanceCount=spray.n;burstSim.mesh.geometry.instanceCount = burstSim.n; burstSim.mat.uniforms.uGrow.value = 1; toMenu(); });
 }
-function toMenu() { auto = true; document.body.classList.remove('playing'); $('#ui').classList.remove('off'); panel.menu(false); hush(); lineup(); resize(); } function quit() { if (session) session.end(); else toMenu(); }
-async function playFlat() { snd.start(); auto = false; saveCfg(); $('#ui').classList.add('off'); document.body.classList.add('playing'); await setup(); intro(); }
+function toMenu() { auto=true;watching=false;
+  document.body.classList.remove('watching');$('#quit').textContent='Leave the water';
+  snd.under(0);snd.c?.suspend();
+   fade.cb=null;fade.to=0; document.body.classList.remove('playing'); $('#ui').classList.remove('off'); toggleMenu(false); hush(); setup(); resize(); } function quit() { if (session) session.end(); else toMenu(); }
+async function playFlat() { snd.start(); auto = false;fade.cb=null;fade.to=0;resize(); saveCfg(); $('#ui').classList.add('off'); document.body.classList.add('playing'); await setup(); intro(); }
 // Quest 2 headroom: if frames run long, first blur the periphery more, then lower resolution and thin the spray.
-const perf = { n: 0, slow: 0, lvl: 0 }; function watch(dt, frame) { if (!isXR()) return; if (perf.lvl > 1 && frame) { const p = frame.getViewerPose(R.xr.getReferenceSpace()); for (const v of p?.views || []) try { v.requestViewportScale?.(perf.lvl > 2 ? .72 : .85); } catch { } } perf.n++; if (dt > .0165) perf.slow++; if (perf.n >= 216) { const f = perf.slow / perf.n; if (f > .12 && perf.lvl < 3) { perf.lvl++; R.xr.setFoveation([.7, 1, 1, 1][perf.lvl]); spray.mesh.geometry.instanceCount = Math.floor(spray.n * [1, 1, .7, .45][perf.lvl]); burstSim.mesh.geometry.instanceCount = Math.floor(burstSim.n * [.5, .34, .22, .14][perf.lvl]); } perf.n = perf.slow = 0; } }
-function resize() { if (isXR()) return; const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 92 : 78; cam.updateProjectionMatrix(); } addEventListener('resize', resize);
+const perf = { n: 0, slow: 0, lvl: 0 }; function watch(dt, frame) { if (!isXR()) return; if (perf.lvl > 1 && frame) { const p = frame.getViewerPose(R.xr.getReferenceSpace()); for (const v of p?.views || []) try { v.requestViewportScale?.(perf.lvl > 2 ? .72 : .85); } catch { } } perf.n++; if (dt > .0165) perf.slow++; if (perf.n >= 216) { const f = perf.slow / perf.n; if (f > .12 && perf.lvl < 3) { perf.lvl++; R.xr.setFoveation([.7, 1, 1, 1][perf.lvl]); edges.mesh.geometry.instanceCount=Math.floor(edges.n*[.54,.45,.3,.18][perf.lvl]); spray.mesh.geometry.instanceCount = Math.floor(spray.n * [1, 1, .7, .45][perf.lvl]); burstSim.mesh.geometry.instanceCount = Math.floor(burstSim.n * [.5, .34, .22, .14][perf.lvl]); } perf.n = perf.slow = 0; } }
+function resize() { if (isXR()) return; const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.fov = cover()?(w<h?83:55):w<h?92:78;
+  if(cover()&&w<h)cam.setViewOffset(w,h,0,h*.29,w,h);
+  else cam.clearViewOffset();
+  cam.updateProjectionMatrix(); } addEventListener('resize', resize);
 let last = 0; function loop(t, frame) { const dt = clamp((t - last) / 1000, .001, .05); last = t; watch(dt, frame); frameStep(dt, frame); R.render(scene, cam); }
 // ---------- page UI ----------
 function buildUI() {
-  const row = (id, opts, cur, set) => { const el = $(id); el.innerHTML = ''; opts.forEach(([v, label, sub]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); } b.setAttribute('aria-pressed', String(v === cur())); b.onclick = () => { set(v); saveCfg(); buildUI(); }; el.append(b); }); };
-  row('#o-spot', spots.map(k => [k, BREAKS[k].name, BREAKS[k].sub]), () => cfg.spot, v => { cfg.spot = v; blink(() => setup(), 3); }); const b = BREAKS[cfg.spot];
-  row('#o-size', SIZE_NAMES.map((n, i) => [i, n, b.sizes[i] + ' m face']), () => cfg.size, v => { cfg.size = v; blink(() => lineup(), 3); });
-  row('#o-dir', [['natural', b.both ? 'Both ways' : 'Natural ' + (b.dir < 0 ? 'left' : 'right')], ['left', 'Lefts'], ['right', 'Rights']], () => cfg.dir, v => { cfg.dir = v; blink(() => lineup(), 3); });
-  row('#o-assist', [[0, 'Guided', 'holds your line'], [1, 'Natural', 'some help'], [2, 'Raw', 'you are on your own']], () => cfg.assist, v => cfg.assist = v);
-  row('#o-stance', [['regular', 'Regular'], ['goofy', 'Goofy']], () => cfg.stance, v => cfg.stance = v); row('#o-comfort', [[true, 'On'], [false, 'Off']], () => cfg.comfort, v => cfg.comfort = v);
-  row('#o-tumble', [[false, 'Softer'], [true, 'Full spin']], () => cfg.tumble, v => cfg.tumble = v); row('#o-sharp', [[1, 'Sharp'], [0, 'Smoother']], () => cfg.sharp, v => cfg.sharp = v); row('#o-skin', SKINS.map((c, i) => [i, '']), () => cfg.skin, v => { cfg.skin = v; rider.tone(v); }); document.querySelectorAll('#o-skin button').forEach((e, i) => { e.style.background = ['#f3d3b8', '#dbad8a', '#ad7c5c', '#764c38', '#4b2f22'][i]; e.setAttribute('aria-label', 'Skin tone ' + (i + 1)); });
+  menu(cfg,(k,v)=>{
+    if(cfg[k]===v)return;
+    const active=document.activeElement;
+    const id=active?.id||active?.parentElement?.id;
+    const index=active?.parentElement?Array.from(active.parentElement.children).indexOf(active):-1;
+    cfg[k]=v;saveCfg();buildUI();
+    const el=document.getElementById(id);
+    (el?.matches('select,button')?el:el?.children[index])?.focus({preventScroll:true});
+    if(['spot','time','clouds','wind','size','dir','crowd'].includes(k))setup().catch(loadError);
+  });
+}
+function loadError(e){
+  console.error(e);
+  $('#note').textContent='Could not load this break. '+e.message;
 }
 async function boot() {
-  resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env), loadReef(cfg.spot), rider.load(tex).then(tick)]);
+  resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env), loadReef(cfg.spot), rider.load(tex).then(tick),loadRipples(),tex('grove.webp',{srgb:1,an:4}).then(t=>U.tGrove.value=t)]);
   setTable(buf); [U.tA.value, U.tB.value, U.tC.value] = waveTextures(buf); U.tN.value = water; U.tLace.value = lace; U.tWW.value = ww; U.tCau.value = cau; U.tSplash.value = spl; U.tShred.value = shr; U.tBoil.value = boil; [U.tSim.value, U.tTrk.value] = simTextures(...simB); bodyRoot.add(rider.body.group, rider.cord, rider.cuff); buildUI(); await setup(); $('#load').classList.add('off'); $('#ui').classList.remove('off');
-  const vr = $('#vr'), ok = await navigator.xr?.isSessionSupported?.('immersive-vr').catch(() => false); if (ok) vr.onclick = enterVR; else { vr.disabled = true; $('#note').textContent = 'Open this page in the Meta Quest Browser to surf in VR.'; } $('#flat').onclick = playFlat; $('#quit').onclick = quit;
-  if (!args.has('test')) R.setAnimationLoop(loop); else { fade.v = 0; window.G = { wipe, frameStep, render: () => R.render(scene, cam), get S() { return S; }, get W() { return W; }, cfg, setAuto: v => auto = v, look, input, R, scene, cam, keys, playFlat, panel, cycle, rider, boardRoot, bodyRoot, splash, spray, burstSim, foam, hands, toggleMenu, get mode() { return mode; }, enterVR, loop, get msg() { return msg; }, U, lineup, setup, onEvent, rig, pointer }; }
+  const vr = $('#vr'), ok = await navigator.xr?.isSessionSupported?.('immersive-vr').catch(() => false); if (ok) vr.onclick = enterVR; else { vr.disabled = true; $('#note').textContent = 'For VR, open this page in the Meta Quest Browser.'; } $('#watch').onclick=async()=>{
+    watching=true;resize();hush();$('#ui').classList.add('off');
+    document.body.classList.add('watching');$('#quit').textContent='Back to menu';
+    await setup();W.list.forEach(w=>w.x+=90-4*W.c);
+  };
+  $('#flat').onclick = playFlat; $('#quit').onclick = quit;
+  if (!args.has('test')) R.setAnimationLoop(loop); else { fade.v = 0; window.G = { world, wipe, frameStep, render: () => R.render(scene, cam), get S() { return S; }, get W() { return W; }, cfg, setAuto: v => auto = v, look, input, R, scene, cam, keys, playFlat, panel, cycle, rider, boardRoot, bodyRoot, splash, spray, burstSim, foam, hands, toggleMenu, get mode() { return mode; }, enterVR, loop, get msg() { return msg; }, U, lineup, setup, onEvent, rig, pointer }; }
   document.documentElement.dataset.ready = 1;
 }
 boot().catch(e => { console.error(e); $('#load p').textContent = 'Could not start: ' + e.message; });
