@@ -21,12 +21,13 @@ For local desktop testing, run `python3 -m http.server 3000` here and open http:
 | Action | Headset | Keyboard and mouse |
 |---|---|---|
 | Paddle | Pull both hands past your hips or push a stick forward | Hold W |
+| Duck dive under pitching waves | Push both hands forward & down, duck head, or squeeze trigger/grip | C (or Left Trigger) |
 | Spin board in lineup | Pull one hand back while pushing the other forward, or stick left/right | Hold A / D (S sits back up) |
 | Stand when you feel the buzz | A / X or rise | Space |
 | Carve / throw tail | Weight shift, arm tilt or stick left/right | A / D |
 | Drive ahead of the lip | Lean or push the stick forward | W |
 | Tuck, then extend to pump | Crouch or squeeze and release a trigger | Hold and release S |
-| Stall to fall deeper into the tube | Weight back, stick back, grip or drag a hand on the wall | C |
+| Stall to fall deeper into the tube | Weight back, stick back, grip or drag a hand on the wall | C (while riding) |
 | Fine rail or trim input | Small stick movements | Hold Shift with a direction |
 | Look around | Turn your head | Drag, Q / E for side glances, R for behind |
 | Recenter | Click a stick | F or double-click |
@@ -35,7 +36,7 @@ For local desktop testing, run `python3 -m http.server 3000` here and open http:
 
 **Stick only** steering ignores weight shifts, arm tilt and hand drag. It keeps head tracking and hand animation. For seated play, use it with Assisted takeoff. Clear space around you before swinging your arms. Use the softer wipeouts and comfort vignette while getting familiar with the ride. Full spin rotates your view during falls. Stop if you feel uncomfortable.
 
-On touch screens, slide the left pad to vary rail pressure. Use the right buttons for paddling, standing, driving, tucking and stalling. Drag the water to look around. With a standard desktop gamepad, use the left stick for carving and trim, right stick to look, right trigger to drive, left trigger to stall, bottom face button to stand and right face button to tuck.
+On touch screens, slide the left pad to vary rail pressure. Use the right buttons for paddling, duck diving, standing, driving, tucking and stalling. Drag the water to look around. With a standard desktop gamepad, use the left stick for carving and trim, right stick to look, right trigger to paddle/drive, left trigger to duck dive/stall, bottom face button to stand and right face button to tuck.
 
 ## Tuning and tests
 
