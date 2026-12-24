@@ -49,3 +49,17 @@ On touch screens, slide the left pad to vary rail pressure. Use the right button
 ## Credits
 
 three.js (MIT). MakeHuman base mesh (CC0) with a custom rig, shorts and painted skin. Barlow Condensed Bold Italic by the Barlow Project Authors (SIL Open Font License, included in assets). The game art is procedural.
+
+## Rebuilding the ripple, spray and coast assets
+
+The checked-in assets are ready to play. For development, run these commands from the repository root.
+
+| Command | Output |
+|---|---|
+| `node tools/bake-wave.mjs` | Wave sections with curvature and strain for foam and droplet emission |
+| `python3 tools/bake-ripples.py` | Gravity and capillary slopes, compression and displacement, using NumPy |
+| `node tools/bake-film.cjs` | Tileable wet skin surface data |
+| `node tools/bake-grove.cjs` | Palm fronds, trees and beach plants, using the optional Node package `@napi-rs/canvas` |
+| `node tools/test-water.mjs` | Checks the ripple loop, wave table, dispersion and peel direction |
+
+See [simulation details and references](NOTES.md#second-pass-using-the-barrel-and-beach-references) for how these fields are used in the game.

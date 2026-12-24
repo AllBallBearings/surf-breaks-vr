@@ -16,8 +16,12 @@ vec2 curlN(vec2 p){float e=.12;return vec2(vn(p+vec2(0.,e))-vn(p-vec2(0.,e)),vn(
 const CHURN = `${WAVE}
 // where the wave is tearing the water up right now, and how much foam the surface carries there
 vec3 churn(vec2 q){int w=nearW(q.x);float H=uW0[w].z,xi=(q.x-uW0[w].x-wobv(w,q.y))/H;if(abs(xi)>5.8)return vec3(0.,0.,xi);float p=phs(w,q.y),hs=hsv(w,q.y);
-  float f=mix(textureLod(tC,tuv(xi,p,1.),0.).y,textureLod(tC,tuv(xi,p,0.),0.).y,uW1[w].y);
-  float en=ss(.56,.64,p)*ss(-1.1,-.2,xi)*ss(2.1,1.35,xi)*ss(.15,.5,hs); return vec3(en*(.45+.55*ss(.2,.8,f)),f*ss(.0,.3,hs)*ss(.5,.62,p),xi);}`;
+  vec4 sheet=mix(textureLod(tC,tuv(xi,p,1.),0.),textureLod(tC,tuv(xi,p,0.),0.),uW1[w].y);
+  // The outer fold stretches and sheds air before the impact. Inject bubbles
+  // there and let the existing velocity projection spread them down the face.
+  float tear=sheet.z*(.30+.70*sheet.w)*ss(.33,.49,p)*ss(.1,.54,hs);
+  float f=sheet.y;
+  float en=ss(.56,.64,p)*ss(-1.1,-.2,xi)*ss(2.1,1.35,xi)*ss(.15,.5,hs); return vec3(max(tear*.69,en*(.45+.55*ss(.2,.8,f))),max(.73*tear,f*ss(.0,.3,hs)*ss(.5,.62,p)),xi);}`;
 const pass = (body, uni) => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: uni, vertexShader: 'varying vec2 vQ;void main(){vQ=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: HEAD + body });
 export class Foam {
   constructor(U) {

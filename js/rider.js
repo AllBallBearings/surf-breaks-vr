@@ -15,7 +15,7 @@ function boardGeo(L, W, T) { // foiled deck and concave bottom meeting at a soft
   const n = g.attributes.normal, P = g.attributes.position; for (let i = 0; i <= ns; i++) for (const j of [0, nr]) { const a = i * row + j, b = a + off, m = V(n.getX(a) + n.getX(b), n.getY(a) + n.getY(b), n.getZ(a) + n.getZ(b)).normalize(); n.setXYZ(a, m.x, m.y, m.z); n.setXYZ(b, m.x, m.y, m.z); } void P; return g; // weld the rail
 }
 export class Rider {
-  constructor(U) { this.board = new THREE.Group(); this.body = new Body(); this.U = U; this.bias = { value: .005 }; this.contacts={value:[new THREE.Vector4(),new THREE.Vector4()]}; }
+  constructor(U) { this.board = new THREE.Group(); this.body = new Body(U); this.U = U; this.bias = { value: .005 }; this.contacts={value:[new THREE.Vector4(),new THREE.Vector4()]}; }
   async load(tex) {
     const [map, nr] = await Promise.all([tex('board.webp', { srgb: 1, clamp: 1, an: 8 }), tex('board_nr.webp', { clamp: 1, an: 8 }), this.body.load(tex)]);
     const m = this.bmat = new THREE.MeshPhysicalMaterial({ map, normalMap: nr, roughness: 1, clearcoat: .81, clearcoatRoughness: .06, envMapIntensity: .95 }); m.onBeforeCompile = s => { s.uniforms.uBias = this.bias; // drawn a touch nearer than it is, so ripples cannot slice through the deck

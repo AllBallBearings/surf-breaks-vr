@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { NW, setTable, Waves, Surfer, clamp, ss, mix } from './sim.js';
 import { BREAKS } from './breaks.js';
 import { Ocean, waveTextures } from './ocean.js';
-import { WaveSpray, SimSpray, Splash, simTextures } from './spray.js';
+import { LipSpray, WaveSpray, SimSpray, Splash, simTextures } from './spray.js';
 import { Foam } from './foam.js';
 import { Wipeout } from './wipeout.js';
 import { World } from './world.js';
@@ -40,18 +40,30 @@ const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: {
 Object.assign(U,{
   uChop:{value:Array.from({length:BANDS},()=>new THREE.Vector4())},
   uWind:{value:new THREE.Vector4()},uWeather:{value:new THREE.Vector4()},uLand:{value:V3()},
-  tMountain:{value:null},uPeak:{value:0},uShelter:{value:1},uRailSide:{value:0}
+  tGrove:{value:null},tRipple:{value:null},tMountain:{value:null},uPeak:{value:0},uShelter:{value:1},uRailSide:{value:0}
 });
 for (let i = 0; i < NW; i++) for (const k of ['uW0', 'uW1', 'uW2', 'uW3']) U[k].value.push(new THREE.Vector4());
 const sun = new THREE.DirectionalLight('#fff', 3); scene.add(sun, sun.target); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -1.35, right: 1.35, top: 1.35, bottom: -1.35, near: .5, far: 9 }); sun.shadow.normalBias = .014; sun.shadow.bias = -.0006; sun.shadow.radius = 2.5; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
 const sunlight=new Sunlight(U,scene,sun,R);
-const ocean = new Ocean(U), world = new World(U), rider = new Rider(U), spray = new WaveSpray(U), burstSim = new SimSpray(U), foam = new Foam(U), wipe = new Wipeout(U), splash = new Splash(U), snd = new Sound(), panel = new Panel();
-scene.add(ocean.mesh, world.group, spray.mesh, burstSim.mesh, splash.mesh, wipe.group); rig.add(panel.mesh); const boardRoot = new THREE.Group(), bodyRoot = new THREE.Group(); boardRoot.add(rider.board); scene.add(boardRoot, bodyRoot);
+const ocean = new Ocean(U), world = new World(U), rider = new Rider(U), edges = new LipSpray(U), spray = new WaveSpray(U), burstSim = new SimSpray(U), foam = new Foam(U), wipe = new Wipeout(U), splash = new Splash(U), snd = new Sound(), panel = new Panel();
+scene.add(ocean.mesh, world.group, edges.mesh, spray.mesh, burstSim.mesh, splash.mesh, wipe.group); rig.add(panel.mesh); const boardRoot = new THREE.Group(), bodyRoot = new THREE.Group(); boardRoot.add(rider.board); scene.add(boardRoot, bodyRoot);
 // fade + comfort vignette, glued to the eyes
 const veil = new THREE.Mesh(new THREE.SphereGeometry(.3, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, uniforms: { f: { value: 1 }, v: { value: 0 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float f,v;varying vec3 p;void main(){float c=-normalize(p).z;float a=max(f,v*smoothstep(.90,.62,c));if(a<.004)discard;gl_FragColor=vec4(.004,.012,.016,a);}' })); veil.renderOrder = 99; veil.frustumCulled = false; cam.add(veil); const veilU = veil.material.uniforms;
 // ---------- loading ----------
-let loaded = 0; const total = 22, tick = () => { loaded++; const b = $('#bar i'); if (b) b.style.width = Math.min(1,loaded / total) * 100 + '%'; };
+let loaded = 0; const total = 24, tick = () => { loaded++; const b = $('#bar i'); if (b) b.style.width = Math.min(1,loaded / total) * 100 + '%'; };
 const TL = new THREE.TextureLoader(), tex = async (n, o = {}) => { const t = await TL.loadAsync('assets/' + n); t.colorSpace = o.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = THREE.RepeatWrapping; t.wrapT = o.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = o.an || 1; if (o.data) { t.flipY = false; } tick(); return t; };
+async function loadRipples() {
+  const bytes=new Uint8Array(await (await fetch('assets/ripples.bin')).arrayBuffer());
+  if(bytes.length!==160*160*40*4)throw Error('Incomplete ripple field');
+  const t=new THREE.DataArrayTexture(bytes,160,160,40);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.generateMipmaps=true;
+  t.minFilter=THREE.LinearMipmapLinearFilter;
+  t.magFilter=THREE.LinearFilter;
+  t.needsUpdate=true;
+  U.tRipple.value=t;
+  tick();
+}
 async function loadBoil() { // 32 looping frames of whitewater, unpacked from one sheet into a texture array
   const im = await createImageBitmap(await (await fetch('assets/boil.webp')).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); const d = new Uint8Array(256 * 256 * 4 * 32);
   for (let f = 0; f < 32; f++) d.set(g.getImageData(f % 8 * 256, (f >> 3) * 256, 256, 256).data, f * 262144); const t = new THREE.DataArrayTexture(d, 256, 256, 32); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; tick(); return t;
@@ -65,8 +77,8 @@ function applyEnv(e, sky) {
   world.sho.tP.value=e.shore;
   world.mtn.uHaze.value=e.haze;
   U.uPeak.value=Math.tan(e.top*Math.PI/180);
-  world.mtnMesh.scale.y=U.uPeak.value*3500;
-  world.mtnMesh.position.y=-2;
+  world.mtnMesh.scale.y=U.uPeak.value*3500+40;
+  world.mtnMesh.position.y=-42;
   sunlight.set(e,cfg,sky);
 }
 // ---------- game ----------
@@ -199,7 +211,7 @@ function showBreak(dt) {
   S.pos=[x+.5*H,0,0];S.X=x+.5*H;S.z=0;
   push();sunlight.step(W.t,{hs:0,ao:1});
   U.uUnder.value=U.uBD.value.z=0;
-  ocean.mesh.visible=spray.mesh.visible=burstSim.mesh.visible=true;
+  ocean.mesh.visible=edges.mesh.visible=spray.mesh.visible=burstSim.mesh.visible=true;
   boardRoot.visible=bodyRoot.visible=splash.mesh.visible=false;
   const portrait=cam.aspect<1;
   const zoom=1.45+(6.5-H)*.046;
@@ -272,21 +284,21 @@ function frameStep(dt, frame) {
     if (Math.random() < clamp(sp / 16, 0, 1) * dt * 40) { const e = Math.random() < .5 ? 1 : -1, x = .30 + J() * .4; splash.emit(boardRoot.position.x + bX.x * x + bZ.x * .22 * e, boardRoot.position.y + bX.y * x + .02, boardRoot.position.z + bX.z * x + bZ.z * .22 * e, S.v[0] * .72 + bZ.x * e * 1.2, S.v[1] * .6 + .7, S.v[2] * .72 + bZ.z * e * 1.2, .05, .22, .4, .75, 3); }
     if (tr > 1.6 && Math.random() < .25) buzz(clamp(tr / 9, .1, .45), 40); if (S.foamT > 0) buzz(.6, 50); }
   if (st !== 'ride' && !xr && input.paddle > .3 && Math.random() < dt * 5) { const e = Math.random() < .5 ? 1 : -1, o = bX.clone().multiplyScalar(.45).addScaledVector(bZ, .34 * e).add(boardRoot.position); splash.emit(o.x, o.y + .24, o.z, S.v[0] * .4, .1, S.v[2] * .4, .22, .28, .5, .8, 0, .4, 0); } splash.step(dt); world.step(tm, W, eyeW.x, eyeW.z, !!under);
-  { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = spray.mesh.visible = !under; } // nothing beyond the foam can be seen, so do not draw it
+  { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = edges.mesh.visible=spray.mesh.visible = !under; } // nothing beyond the foam can be seen, so do not draw it
   // --- sound
   const w = W.list[hero], bz = clamp(eyeW.z, ...[w.zb - w.dir * w.H, w.zb - w.dir * 90].sort((a, b) => a - b)), bx = w.x + w.H * .8, pw = ss(.42, .75, W.phase(w, bz)) * w.fade; U.uUnder.value = under ? 1 : 0; snd.step({ h: eyeW.toArray(), f: fwdW.toArray(), b: [bx, 1, bz], power: pw, speed: st === 'ride' ? sp : Math.hypot(...S.v), barrel: S.barrel && mode === 'play', under: !!under, wet: st === 'ride' || st === 'prone' ? 1 : .15 }); const q = Math.hypot(bx - eyeW.x, bz - eyeW.z); if (w.lastP < .3 && pw > .3) { snd.hit(1.1, 160, 2.2, 'lowpass', .5, 45); } w.lastP = pw;
   // --- comfort, fade, panel
   vig += ((cfg.comfort && xr && mode === 'wipe' ? .85 * wipe.power : cfg.comfort && xr && st === 'ride' ? clamp(Math.abs(yaw - (vig.y || yaw)) * 0 + (R.lastYaw !== undefined ? Math.abs(yaw - R.lastYaw) / dt * .9 : 0) + Math.max(0, -S.v[1] - 3) * .12, 0, .85) : 0) - vig) * Math.min(1, dt * 5); R.lastYaw = yaw; veilU.f.value = fade.v; veilU.v.value = vig; panel.step(dt, headL, headQ, xr);
 }
 function push() { // hand the wave field to the GPU
-  U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / W.b.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, 0, 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
+  U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / w.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, 0, 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); edges.mat.uniforms.uHero.value = spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
 }
 function coach() { const w = W.list.filter(w => w.x < S.pos[0]).sort((a, b) => b.x - a.x)[0]; if (!w || msg) return; const ta = (S.pos[0] - w.x - w.H * .5) / W.c; if (ta < 15 && ta > 8 && !flow.told['s' + w.id]) { flow.told['s' + w.id] = 1; say('Set on the horizon', 'Get ready', 2.5); } if (ta < 6 && ta > 1.5 && S.state === 'sit' && !flow.told['p' + w.id]) { flow.told['p' + w.id] = 1; say('Go! Paddle!', isXR() ? 'Lean down over the board and stroke' : K('Hold W', 'Hold Paddle'), 2.5); buzz(.5, 150); } }
 // ---------- XR session ----------
 let session = null; async function enterVR() {
   try { snd.start(); session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'layers'] }); } catch (e) { $('#note').textContent = 'The headset refused the session: ' + e.message; return; }
   R.xr.setFramebufferScaleFactor(cfg.sharp ? 1.0 : .8); await R.xr.setSession(session); R.xr.setFoveation(.7); try { const r = session.supportedFrameRates; if (r && r.includes(72)) await session.updateTargetFrameRate(72); } catch { }
-  pointer.init = false; pointer.st=null;pointer.ref=undefined; perf.n = perf.slow = perf.lvl = 0; burstSim.mesh.geometry.instanceCount = Math.floor(burstSim.n * .5); burstSim.mat.uniforms.uGrow.value = 1.25; auto = false; $('#ui').classList.add('off'); await setup(); toggleMenu(false); intro(); session.addEventListener('end', () => { session = null; spray.mesh.geometry.instanceCount=spray.n;burstSim.mesh.geometry.instanceCount = burstSim.n; burstSim.mat.uniforms.uGrow.value = 1; toMenu(); });
+  pointer.init = false; pointer.st=null;pointer.ref=undefined; perf.n = perf.slow = perf.lvl = 0; edges.mesh.geometry.instanceCount=Math.floor(edges.n*.54);burstSim.mesh.geometry.instanceCount = Math.floor(burstSim.n * .5); burstSim.mat.uniforms.uGrow.value = 1.25; auto = false; $('#ui').classList.add('off'); await setup(); toggleMenu(false); intro(); session.addEventListener('end', () => { session = null; edges.mesh.geometry.instanceCount=edges.n;spray.mesh.geometry.instanceCount=spray.n;burstSim.mesh.geometry.instanceCount = burstSim.n; burstSim.mat.uniforms.uGrow.value = 1; toMenu(); });
 }
 function toMenu() { auto=true;watching=false;
   document.body.classList.remove('watching');$('#quit').textContent='Leave the water';
@@ -294,7 +306,7 @@ function toMenu() { auto=true;watching=false;
    fade.cb=null;fade.to=0; document.body.classList.remove('playing'); $('#ui').classList.remove('off'); toggleMenu(false); hush(); setup(); resize(); } function quit() { if (session) session.end(); else toMenu(); }
 async function playFlat() { snd.start(); auto = false;fade.cb=null;fade.to=0;resize(); saveCfg(); $('#ui').classList.add('off'); document.body.classList.add('playing'); await setup(); intro(); }
 // Quest 2 headroom: if frames run long, first blur the periphery more, then lower resolution and thin the spray.
-const perf = { n: 0, slow: 0, lvl: 0 }; function watch(dt, frame) { if (!isXR()) return; if (perf.lvl > 1 && frame) { const p = frame.getViewerPose(R.xr.getReferenceSpace()); for (const v of p?.views || []) try { v.requestViewportScale?.(perf.lvl > 2 ? .72 : .85); } catch { } } perf.n++; if (dt > .0165) perf.slow++; if (perf.n >= 216) { const f = perf.slow / perf.n; if (f > .12 && perf.lvl < 3) { perf.lvl++; R.xr.setFoveation([.7, 1, 1, 1][perf.lvl]); spray.mesh.geometry.instanceCount = Math.floor(spray.n * [1, 1, .7, .45][perf.lvl]); burstSim.mesh.geometry.instanceCount = Math.floor(burstSim.n * [.5, .34, .22, .14][perf.lvl]); } perf.n = perf.slow = 0; } }
+const perf = { n: 0, slow: 0, lvl: 0 }; function watch(dt, frame) { if (!isXR()) return; if (perf.lvl > 1 && frame) { const p = frame.getViewerPose(R.xr.getReferenceSpace()); for (const v of p?.views || []) try { v.requestViewportScale?.(perf.lvl > 2 ? .72 : .85); } catch { } } perf.n++; if (dt > .0165) perf.slow++; if (perf.n >= 216) { const f = perf.slow / perf.n; if (f > .12 && perf.lvl < 3) { perf.lvl++; R.xr.setFoveation([.7, 1, 1, 1][perf.lvl]); edges.mesh.geometry.instanceCount=Math.floor(edges.n*[.54,.45,.3,.18][perf.lvl]); spray.mesh.geometry.instanceCount = Math.floor(spray.n * [1, 1, .7, .45][perf.lvl]); burstSim.mesh.geometry.instanceCount = Math.floor(burstSim.n * [.5, .34, .22, .14][perf.lvl]); } perf.n = perf.slow = 0; } }
 function resize() { if (isXR()) return; const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.fov = cover()?(w<h?83:55):w<h?92:78;
   if(cover()&&w<h)cam.setViewOffset(w,h,0,h*.29,w,h);
   else cam.clearViewOffset();
@@ -318,7 +330,7 @@ function loadError(e){
   $('#note').textContent='Could not load this break. '+e.message;
 }
 async function boot() {
-  resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env), loadReef(cfg.spot), rider.load(tex).then(tick)]);
+  resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env), loadReef(cfg.spot), rider.load(tex).then(tick),loadRipples(),tex('grove.webp',{srgb:1,an:4}).then(t=>U.tGrove.value=t)]);
   setTable(buf); [U.tA.value, U.tB.value, U.tC.value] = waveTextures(buf); U.tN.value = water; U.tLace.value = lace; U.tWW.value = ww; U.tCau.value = cau; U.tSplash.value = spl; U.tShred.value = shr; U.tBoil.value = boil; [U.tSim.value, U.tTrk.value] = simTextures(...simB); bodyRoot.add(rider.body.group, rider.cord, rider.cuff); buildUI(); await setup(); $('#load').classList.add('off'); $('#ui').classList.remove('off');
   const vr = $('#vr'), ok = await navigator.xr?.isSessionSupported?.('immersive-vr').catch(() => false); if (ok) vr.onclick = enterVR; else { vr.disabled = true; $('#note').textContent = 'For VR, open this page in the Meta Quest Browser.'; } $('#watch').onclick=async()=>{
     watching=true;resize();hush();$('#ui').classList.add('off');

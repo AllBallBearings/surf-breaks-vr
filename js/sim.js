@@ -53,7 +53,13 @@ export class Waves {
   }
   nearest(x) { let b = this.list[0], d = 1e9; for (const w of this.list) { const q = Math.abs(x - w.x); if (q < d) { d = q; b = w; } } return b; }
   wob(w, z) { return 1.1 * Math.sin(z * .045 + w.seed) + .5 * Math.sin(z * .11 + w.seed * 2); }
-  phase(w, z) { return P0((z - w.zb) * w.dir / w.H + this.wind.lift * .92) * w.S * (1 - .62 * ss(-15, 40, z * w.dir - w.zEnd)); }
+  // Short oblique groups crossing the crest advance and retard the peel locally.
+  lag(w,z) {
+    const x=z/w.H, t=this.t*Math.sqrt(G/w.H), a=w.seed;
+    return this.wind.lift*.92 + (.55+.49*this.wind.rough)*
+      (.047*Math.sin(x*3.1+a-t*1.76)+.018*Math.sin(x*8.3-a*2+t*2.88)+.007*Math.sin(x*19+a*3-t*4.36));
+  }
+  phase(w, z) { return P0((z - w.zb) * w.dir / w.H + this.lag(w,z)) * w.S * (1 - .62 * ss(-15, 40, z * w.dir - w.zEnd)); }
   hs(w, z) { return w.fade * (1 - .5 * ss(-15, 60, z * w.dir - w.zEnd)) * (1 + .05 * Math.sin(z * .05 + w.seed)); }
   // surface point for a water label (X,z)
   at(X, z, w = this.nearest(X)) {
