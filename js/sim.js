@@ -85,15 +85,16 @@ export class Waves {
 const rot = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), x = cross(k, v), d = dot(k, v) * (1 - c); return [v[0] * c + x[0] * s + k[0] * d, v[1] * c + x[1] * s + k[1] * d, v[2] * c + x[2] * s + k[2] * d]; };
 export class Surfer {
   constructor(waves, assist) { this.W = waves; this.assist = [.95, .65, .2][assist]; this.level = assist; this.sit(0, 0); this.best = { barrel: 0, speed: 0 }; }
-  sit(X, z) { this.X = X; this.z = z; this.v = [0, 0, 0]; this.h = [1, 0, 0]; this.state = 'sit'; this.time = 0; this.balance = 1; this.lean = 0; this.pumpE = 0; this.wave = null; this.s = this.W.at(X, z); this.pos = this.s.P.slice(); this.boost = 0; this.air = 0; this.prevCrouch = 0; this.vr = 0; this.slip = 0; this.accelN = 0; this.barrel = false; this.lipT = 0; this.trim = 0; this.foamT = 0; }
+  sit(X, z) { this.X = X; this.z = z; this.v = [0, 0, 0]; this.h = [1, 0, 0]; this.state = 'sit'; this.time = 0; this.balance = 1; this.lean = 0; this.prevLean = 0; this.pumpE = 0; this.wave = null; this.s = this.W.at(X, z); this.pos = this.s.P.slice(); this.boost = 0; this.air = 0; this.prevCrouch = 0; this.vr = 0; this.slip = 0; this.accelN = 0; this.barrel = false; this.lipT = 0; this.trim = 0; this.foamT = 0; this.tailWhip = 0; this.sprayPower = 0; this.tailSlide = 0; this.spin = 0; this.moveCd = 0; }
   set(st) { this.state = st; this.time = 0; }
-  // inp: paddle 0..1 (stroke thrust), turn -1..1, popup, lean -1..1 (right +), crouch 0..1, stall 0..1, eye:[x,y,z]
+  // inp: paddle 0..1 (stroke thrust), turn -1..1 (+ = left/CCW, - = right/CW), sit (bool), popup, lean -1..1 (right +), crouch 0..1, stall 0..1
   step(dt, inp) {
     const W = this.W, ev = []; this.time += dt; const st = this.state;
     if (st === 'sit' && inp.paddle > .15) { this.set('prone'); ev.push('prone'); }
-    if (st === 'prone' && inp.paddle < .05 && this.time > 5 && Math.hypot(this.v[0], this.v[2]) < 1 && !inp.keepProne) { this.set('sit'); ev.push('sit'); }
+    if (st === 'prone' && !this.caught && ((inp.sit && this.time > .35) || (inp.paddle < .05 && Math.abs(inp.turn || 0) < .1 && this.time > 5 && Math.hypot(this.v[0], this.v[2]) < 1 && !inp.keepProne))) { this.set('sit'); ev.push('sit'); }
     this.effort = (this.effort || 0) + (inp.paddle - (this.effort || 0)) * Math.min(1, dt * 2.2);
-    W.step(dt, this.pos[0], this.z, this.state === 'prone' && this.effort > .12);
+    const liningUp = this.state === 'prone' && this.effort > .12 && this.h[0] > .45;
+    W.step(dt, this.pos[0], this.z, liningUp);
     if (st === 'wipe') return ev;
     const old = this.s, w = W.nearest(this.X); let s = W.at(this.X, this.z, w);
     const vs = [0, 1, 2].map(i => (s.P[i] - this.lastP(old, s, i)) / dt);
@@ -112,26 +113,55 @@ export class Surfer {
     const vf = dot(vr, h), vl = dot(vr, side); this.vr = sp; this.slip = vl;
     const gt = [N[0] * G * N[1], -G + N[1] * G * N[1], N[2] * G * N[1]]; // gravity along the surface
     let kf, kl, turn = 0;
-    if (st === 'sit') { kf = .9; kl = 1.2; turn = inp.turn * 1.1; for (let i = 0; i < 3; i++) this.v[i] += -vr[i] * Math.min(1, dt * 1.6); this.v[0] += -clamp(this.pos[0] * .02, -.3, .3) * dt * 3; }
+    if (st === 'sit') {
+      kf = .9; kl = 1.2;
+      const tIn = clamp(inp.turn || 0, -1, 1);
+      turn = tIn * 2.15;
+      this.spin += (clamp(-tIn, -1, 1) - this.spin) * Math.min(1, dt * 10);
+      this.tailWhip *= Math.exp(-dt * 8); this.sprayPower = 0; this.tailSlide = 0;
+      for (let i = 0; i < 3; i++) this.v[i] += -vr[i] * Math.min(1, dt * 1.6);
+      // Gentle lineup hold only far inside or far outside so the surfer can freely paddle toward waves
+      if (this.pos[0] > 14) this.v[0] -= clamp((this.pos[0] - 14) * .04, 0, .4) * dt * 3;
+      else if (this.pos[0] < -48) this.v[0] += clamp((-48 - this.pos[0]) * .04, 0, .4) * dt * 3;
+    }
     else if (st === 'prone') {
-      kf = this.onFace && s.xi < .56 ? .03 : .2; kl = 1.2; turn = inp.turn * .9 - clamp(this.yawErr(h) * 1.2, -.8, .8);
+      const tIn = clamp(inp.turn || 0, -1, 1);
+      const facingShore = h[0] > .45;
+      kf = this.onFace && facingShore && s.xi < .56 ? .03 : .2; kl = 1.2;
+      const spinGain = inp.paddle < .35 ? 1.85 : 1.15;
+      // Only assist alignment toward shore when the surfer is already turned toward shore and not actively spinning
+      const autoAlign = facingShore ? -clamp(this.yawErr(h) * 1.15, -.75, .75) * (1 - Math.min(1, Math.abs(tIn) * 1.4)) : 0;
+      turn = tIn * spinGain + autoAlign;
+      this.spin += (clamp(-tIn, -1, 1) - this.spin) * Math.min(1, dt * 10);
+      this.tailWhip *= Math.exp(-dt * 8); this.sprayPower = 0; this.tailSlide = 0;
       if (this.time < .2) this.caught = false;
-      this.boost = this.effort * (this.level === 2 ? 2.0 : 2.4); // the channel current holds you in the takeoff zone until a wave is close
-      let ta = 99; for (const q of W.list) if (q.x < this.pos[0]) ta = Math.min(ta, (this.pos[0] - q.x - q.H * .7) / c); if (ta > 4 && !this.caught) this.boost *= ss(14, 3, this.pos[0]); if (!this.caught && !onWave && this.pos[0] > 8) this.v[0] -= dt * .5;
+      this.boost = this.effort * (this.level === 2 ? 2.0 : 2.4);
+      let ta = 99; for (const q of W.list) if (q.x < this.pos[0]) ta = Math.min(ta, (this.pos[0] - q.x - q.H * .7) / c);
+      // When facing shore waiting for a wave, channel current keeps you in the takeoff zone; when paddling out toward a wave, paddle freely!
+      if (facingShore) {
+        if (ta > 4 && !this.caught) this.boost *= ss(14, 3, this.pos[0]);
+        if (!this.caught && !onWave && this.pos[0] > 8) this.v[0] -= dt * .5;
+      } else if (this.pos[0] < -52) {
+        this.boost *= ss(-68, -50, this.pos[0]);
+      }
       for (let i = 0; i < 3; i++) this.v[i] += h[i] * this.boost * dt;
       const face = onWave && s.xi > -.25 && s.xi < .58 && s.TX[1] < -.2; this.onFace = face;
-      if (face && this.effort > .12) { const a = (c - this.v[0]) * (this.level === 2 ? 1.1 : 3.0) * ss(.12, .4, this.effort) * ss(.57, .3, s.xi); this.v[0] += a * dt; if (!this.caught && this.v[0] > c * .55) { this.caught = true; ev.push('caught'); } }
+      if (face && facingShore && this.effort > .12) { const a = (c - this.v[0]) * (this.level === 2 ? 1.1 : 3.0) * ss(.12, .4, this.effort) * ss(.57, .3, s.xi); this.v[0] += a * dt; if (!this.caught && this.v[0] > c * .55) { this.caught = true; ev.push('caught'); } }
       if (!face && !onWave) this.caught = false;
-      if (inp.popup) { if (this.caught || (face && this.v[0] > c * .4)) { this.set('ride'); this.wave = w; w.locked = true; this.ride = { t: 0, barrel: 0, top: 0, score: 0, turns: 0, sec: 0, deep: 0, H: w.H, cur: 0 }; ev.push('ride'); } else ev.push('early'); }
+      if (inp.popup) { if (this.caught || (face && facingShore && this.v[0] > c * .4)) { this.set('ride'); this.wave = w; w.locked = true; this.ride = { t: 0, barrel: 0, top: 0, score: 0, turns: 0, sec: 0, deep: 0, H: w.H, cur: 0, moves: [], didBT: false }; ev.push('ride'); } else ev.push('early'); }
       if (this.caught && s.p > .5 && s.xi < .16) { ev.push('wipe:Over the falls. Pop up sooner.'); }
       if (this.caught && s.xi < -.5) { this.caught = false; ev.push('missed'); }
     } else if (st === 'ride') {
-      const R = this.ride; R.t += dt; const dir = w.dir, zeta = (this.z - w.zb) * dir / H; this.zeta = zeta;
+      const R = this.ride; R.t += dt; this.spin = 0; this.moveCd = Math.max(0, (this.moveCd || 0) - dt);
+      const dir = w.dir, zeta = (this.z - w.zb) * dir / H; this.zeta = zeta;
       // --- section script: the lip speeds up or slows down so the wave barrels and opens around you
       const SC = SECTIONS[W.b.sections]; while (R.t > SC[R.sec][0]) R.sec++; const [, zs, hk] = SC[R.sec];
       w.hollow += (clamp(W.hollow * hk, 0, 1) - w.hollow) * Math.min(1, dt * .7);
       // what the surfer is asking for: lean = rail (right +), trim = weight over the nose (+, drive) or the tail (-, stall)
-      const lin = clamp(inp.lean, -1, 1), tin = clamp(inp.trim || 0, -1, 1); this.lean += (lin - this.lean) * Math.min(1, dt * 11); this.trim = (this.trim || 0) + (tin - (this.trim || 0)) * Math.min(1, dt * 6);
+      const lin = clamp(inp.lean, -1, 1), tin = clamp(inp.trim || 0, -1, 1);
+      const leanRate = Math.abs(lin - (this.prevLean || 0)) / Math.max(dt, .004);
+      this.prevLean = this.lean;
+      this.lean += (lin - this.lean) * Math.min(1, dt * 11); this.trim = (this.trim || 0) + (tin - (this.trim || 0)) * Math.min(1, dt * 6);
       const vz = this.v[2] * dir, drive = Math.max(0, this.trim) * ss(2.9, 1.7, zeta), brake = clamp(Math.max(0, -this.trim) + inp.stall, 0, 1), auto = this.level < 2;
       // the lip still finds you, but it gives you room: drive and you race out in front, stall and it comes over you
       const zg = zs + drive * 1.7 - brake * (zs < 0 ? .35 : 1.5), follow = .62 * (1 - .60 * Math.max(drive, brake));
@@ -150,19 +180,49 @@ export class Surfer {
       const open = ss(.40, .22, s.p), swing = down > 0 ? Math.max(.25, 1.34 - Math.acos(clamp(dot(trimH, line), -1, 1))) : 1.05 + .75 * open, side1 = dot(cross(line, tx), N) > 0 ? 1 : -1, hd = rot(trimH, N, side1 * down * swing * (this.level === 2 ? 1.15 : 1));
       const err = Math.atan2(dot(cross(h, hd), N), dot(h, hd)), auth = ss(1, 7, sp), late = ss(0, .55, R.t);
       turn = clamp(err * (3.6 + 2.2 * W1), -4.4, 4.4) * (this.level === 2 ? .62 + .38 * W1 : 1) * auth * late; this.turnRate = turn;
+      // --- tail whip & spray power: sharp turns whip the tail around and throw a fan of spray
+      const sharpTurn = clamp((Math.abs(turn) - 1.25) / 2.25, 0, 1) * ss(4.2, 10.5, sp);
+      const snapKick = sharpTurn * (1 + .40 * Math.max(0, -this.trim) + .30 * ss(.55, .15, s.xi) + .18 * clamp(leanRate * .15, 0, 1));
+      const whipTarget = Math.sign(turn || -this.lean || 1) * clamp(snapKick, 0, 1);
+      const whipRate = Math.abs(whipTarget) > Math.abs(this.tailWhip) ? 12 : 4.2;
+      this.tailWhip += (whipTarget - this.tailWhip) * Math.min(1, dt * whipRate);
+      const whipMag = Math.abs(this.tailWhip);
+      this.tailSlide += (this.tailWhip * .22 - this.tailSlide) * Math.min(1, dt * 10);
+      this.sprayPower = clamp(Math.max(clamp((Math.abs(turn) - .42) * .45, 0, 1) * ss(3.5, 9.5, sp), whipMag * 1.15), 0, 1);
+      // Controlled fin release during peak tail whip so the tail kicks out and re-grips cleanly
+      if (whipMag > .32) kl = mix(1.1, .68, ss(.32, .88, whipMag));
       // speed: gravity does the work; pumping, driving and a little help keep it alive
       const ext = clamp((this.prevCrouch - inp.crouch) / dt, 0, 4), al = Math.max(0, dot(h, line)); this.prevCrouch += (inp.crouch - this.prevCrouch) * Math.min(1, dt * 12); this.pumpE = mix(this.pumpE, ext, .05);
       const push = (this.pumpE * 2.6 + drive * 3.4 + this.assist * clamp((W.b.vp * (1.12 + .34 * drive - .45 * brake) - vz) * 1.5, 0, 6) * (1 - brake)) * al; for (let i = 0; i < 3; i++) this.v[i] += line[i] * push * dt * late; if (brake > .05) this.v[2] -= dir * Math.max(0, vz - W.b.vp * .35) * brake * 1.5 * dt;
       this.v[0] += clamp((c - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.3, -11, 11) * this.assist * (1 - .45 * W1) * dt * (s.p > .3 ? 1 : .4);
-      // --- barrel, balance, danger
-      const wasB = this.barrel; this.barrel = s.p > .53 && s.p < .8 && w.hollow > .55 && s.xi > .1 && s.xi < 1.05 && s.hs > .6; 
+      // --- barrel, surf maneuvers, balance, danger
+      const wasB = this.barrel; this.barrel = s.p > .53 && s.p < .8 && w.hollow > .55 && s.xi > .1 && s.xi < 1.05 && s.hs > .6;
       // Air gets squeezed out as the opening narrows, before the surfer clears it.
       if (this.barrel && R.cur > .55 && zeta > -.83 && vz > w.vp && w.spit > 3) w.spit = 0;
       if (this.barrel) { R.barrel += dt; R.cur += dt; R.deep = Math.max(R.deep, -zeta); R.score += dt * 120 * (1 + Math.max(0, -zeta)); }
-      if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); if(w.spit > 3) w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
-      R.top = Math.max(R.top, len(this.v)); R.score += dt * (4 + Math.min(3, Math.abs(turn)) * sp * 1.9);
+      if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); if (w.spit > 3) w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
+      // Recognize classic surf maneuvers when carving cleanly outside the barrel
+      if (!this.barrel && R.t > .9 && this.moveCd <= 0 && sp > 6.5) {
+        let mv = null;
+        if (whipMag > .60 && s.xi < .48) {
+          mv = s.xi < .26 && s.p > .30 ? ['Lip snap', 'Throwing buckets off the top', 180] : ['Tail whip', 'Kicking the tail out', 150];
+        } else if (Math.abs(turn) > 1.75 && s.p < .35 && zeta > .95 && down < -.40) {
+          mv = ['Cutback', 'Carving back into the pocket', 160];
+        } else if (!R.didBT && Math.abs(turn) > 1.45 && s.xi > .58 && down < -.32 && R.t < 4.8) {
+          R.didBT = true;
+          mv = ['Bottom turn', 'Setting the rail up the face', 120];
+        } else if (s.p > .54 && s.xi < .24 && s.xi > -.12 && s.foam > .25) {
+          mv = ['Floater', 'Gliding across the lip', 170];
+        }
+        if (mv) {
+          this.moveCd = 3.2; R.turns++; R.score += mv[2];
+          if (R.moves && !R.moves.includes(mv[0])) R.moves.push(mv[0]);
+          ev.push(`move:${mv[0]}:${mv[1]}`);
+        }
+      }
+      R.top = Math.max(R.top, len(this.v)); R.score += dt * (4 + Math.min(3, Math.abs(turn)) * sp * 1.9 + whipMag * 45);
       const foam = s.p > .79 && s.foam > .4; this.foamT = foam ? this.foamT + dt : Math.max(0, this.foamT - dt);
-      const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 5.5) * .10;
+      const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 6.8) * .09;
       this.balance = clamp(this.balance + dt * (.35 - drain * [.7, 1, 1.5][this.level]), 0, 1);
       if (this.balance <= 0) ev.push(foam ? 'wipe:The foam ball got you.' : 'wipe:Lost your balance.');
       if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .10 && !this.level) this.X += (.18 - s.xi) * H * dt * 10; else if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .07) ev.push('wipe:Sucked up and over the falls.');

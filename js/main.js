@@ -40,7 +40,8 @@ const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: {
 Object.assign(U,{
   uChop:{value:Array.from({length:BANDS},()=>new THREE.Vector4())},
   uWind:{value:new THREE.Vector4()},uWeather:{value:new THREE.Vector4()},uLand:{value:V3()},
-  tGrove:{value:null},tRipple:{value:null},tMountain:{value:null},uPeak:{value:0},uShelter:{value:1},uRailSide:{value:0}
+  tGrove:{value:null},tRipple:{value:null},tMountain:{value:null},uPeak:{value:0},uShelter:{value:1},uRailSide:{value:0},
+  uPaddle:{value:new THREE.Vector4()}
 });
 for (let i = 0; i < NW; i++) for (const k of ['uW0', 'uW1', 'uW2', 'uW3']) U[k].value.push(new THREE.Vector4());
 const sun = new THREE.DirectionalLight('#fff', 3); scene.add(sun, sun.target); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -1.35, right: 1.35, top: 1.35, bottom: -1.35, near: .5, far: 9 }); sun.shadow.normalBias = .014; sun.shadow.bias = -.0006; sun.shadow.radius = 2.5; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
@@ -84,7 +85,7 @@ function applyEnv(e, sky) {
 // ---------- game ----------
 let watching=false;
 let W, S, mode = 'menu', auto = true, hero = 0, tm = 0, msg = null, flow = { t: 0 }, yaw = 0, look = { y: 0, p: -.08 }, stats = { rides: 0, barrel: 0, speed: 0, score: 0 }; try { Object.assign(stats, JSON.parse(localStorage.getItem('surf-breaks-best') || '{}')); } catch { }
-const eye = { h: .8 }, axis = V3(0, 1, 0), pointer = { sx: 0, stand: 1.6, max: 0, cx: 0, cz: 0, low: 9, hy: 1.6, hv: 0 }, input = { paddle: 0, turn: 0, popup: false, lean: 0, trim: 0, crouch: 0, stall: 0, hit: false, keepProne: false }, keys = {}; let coached = false, wantPop = 0, hitT = 0, under = 0, shake = 0;
+const eye = { h: .8 }, axis = V3(0, 1, 0), pointer = { sx: 0, stand: 1.6, max: 0, cx: 0, cz: 0, low: 9, hy: 1.6, hv: 0 }, input = { paddle: 0, turn: 0, sit: false, popup: false, lean: 0, trim: 0, crouch: 0, stall: 0, hit: false, keepProne: false }, keys = {}; let coached = false, wantPop = 0, hitT = 0, under = 0, shake = 0, carveSndT = 0;
 const touch = matchMedia('(pointer:coarse)').matches, K = (k, t) => touch ? t : k;
 const say = (big, small = '', dur = 4) => { msg = { big, small, t: dur }; panel.message(big, small); const e = $('#say'); e.innerHTML = ''; const b = document.createElement('b'); b.textContent = big; const s = document.createElement('span'); s.textContent = small; e.append(b, s); e.classList.add('on'); };
 const hush = () => { msg = null; panel.clear(); $('#say').classList.remove('on'); };
@@ -111,30 +112,39 @@ function lineup() { W = new Waves(cfg.spot, cfg.size, cfg.dir, cfg.wind);
   }
   if(W.b.both&&cfg.dir==='natural')world.setBreak(W.b,W.list[0].dir,cfg.crowd);
   screenInput.reset();wantPop=0;seat=bank=acc=0;
-  Object.assign(input,{paddle:0,lean:0,turn:0,trim:0,stall:0,crouch:0,hit:false,popup:false}); under = 0; if(auto)W.list.forEach(w=>w.x+=60);
+  Object.assign(input,{paddle:0,lean:0,turn:0,sit:false,trim:0,stall:0,crouch:0,hit:false,popup:false}); under = 0; if(auto)W.list.forEach(w=>w.x+=60);
   if(cover()){U.uFo.value.set(0,0,0,0);U.tFo.value=U.tDi.value=null;}
   if(touch)$('#buttons [data-key=KeyW]').textContent='Paddle'; }
 const rigYaw = h => Math.atan2(-h[0], -h[2]); // yaw that points the camera's -Z along h
 let fade = { v: 1, to: 0, cb: null, sp: 1.2 }; const blink = (cb, sp = 5) => { fade.to = 1; fade.cb = cb; fade.sp = sp; };
 const isXR = () => R.xr.isPresenting;
 function onEvent(e) {
-  const [k, a] = e.split(':'), vr = isXR();
-  if (k === 'prone' && !flow.easy) { const go = () => { S.h = [1, 0, 0]; yaw = rigYaw(S.h); look.y = 0; pointer.low = 9; }; vr ? blink(go, 7) : go(); if (!auto) say('Paddle', vr ? 'Long strokes, both arms. Pull the water back past your hips.' : K('Keep holding W', 'Keep holding Paddle'), 2.5); }
+  const parts = e.split(':'), k = parts[0], a = parts[1], a2 = parts[2], vr = isXR();
+  if (k === 'prone') {
+    if (auto || flow.easy) {
+      S.h = [1, 0, 0]; yaw = rigYaw(S.h); look.y = 0; pointer.low = 9;
+    } else {
+      pointer.low = 9;
+      if (S.h[0] < .4) say('Paddling out', vr ? 'Head into the swell · Sweep opposite hands to spin around for a wave' : K('Meet the swell · A / D spins around · S sits back up', 'Hold Paddle · Slide to spin · Hold Tuck to sit'), 3.2);
+      else say('Paddle in', vr ? 'Long strokes, both arms. Pull the water back past your hips.' : K('Keep holding W to match the wave', 'Keep holding Paddle'), 2.5);
+    }
+  }
   if (k === 'caught' && !auto && !flow.easy) { say('Stand up!', vr ? 'Push up and jump to your feet, or press A' : K('Space', 'Tap Stand'), 1.6); buzz(.8, 120); }
-  if (k === 'ride') { flow.easy=false;input.trim=0;
+  if (k === 'ride') { flow.easy=false;input.trim=0;input.sit=false;
     if(touch)$('#buttons [data-key=KeyW]').textContent='Drive';
     world.setBreak(W.b,S.wave.dir,cfg.crowd);
-     keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.hit(.8, 900, .5); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (!auto && S.state==='ride'&&!panel.menuOn) say('Find your line', isXR()?'Stick to carve · Trigger to tuck · Grip to stall':K('A / D carve · W drives · S tucks · C stalls','Slide to carve · Hold Tuck to get low'),2.4); }, 1100); } }
+     keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.hit(.8, 900, .5); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (!auto && S.state==='ride'&&!panel.menuOn) say('Find your line', isXR()?'Stick to carve · Trigger to tuck · Grip to stall':K('A / D carve & throw tail · W drives · S pumps · C stalls','Slide to carve · Hold Tuck to pump'),2.6); }, 1100); } }
+  if (k === 'move') { snd.carve(.85); buzz(.45, 95); if (!auto) say(a, a2 || '', 1.8); }
   if (k === 'barrel' && !auto) buzz(.5, 300);
   if (k === 'exit') { snd.spit(); buzz(1, 350); if (!auto) say('Spat out', `${a} seconds in the barrel`, 2.4); }
   if (k === 'missed' && !auto) say('Missed it', 'Paddle earlier and harder. Another one is coming.', 3);
   if (k === 'wipe') { S.set('wipe'); flow.t = 0; mode = 'wipe'; flow.why = a; result(false); const why = /falls/.test(a) ? 'falls' : /foam/i.test(a) ? 'foam' : 'lip'; bodyQ.setFromAxisAngle(UP, yaw); wipe.start(S, W, eyeW, bodyQ, why, isXR() ? cfg.tumble : true); wipe.bq.copy(boardRoot.quaternion); wipe.u.uSteps.value.set(isXR() ? 7 : 14, isXR() ? .4 : .5); hush(); buzz(1, 500); if (why !== 'falls') { snd.splash(); snd.thud(1); burst(40); } else snd.hit(.9, 700, 1.1, 'bandpass', .4, 2600); }
   if (k === 'done') { S.set('out'); flow.t = 0; mode = 'out'; result(true); }
 }
-function result(made) { const r = S.ride; if (auto || !r) return; const sc = Math.round(r.score * (made ? 1 : .6)), km = Math.round(r.top * 3.6), rec = r.barrel > stats.barrel && r.barrel > .5; stats.rides++; stats.barrel = Math.max(stats.barrel, r.barrel); stats.speed = Math.max(stats.speed, km); stats.score = Math.max(stats.score, sc); try { localStorage.setItem('surf-breaks-best', JSON.stringify(stats)); } catch { } flow.res = [made ? (rec ? 'Longest barrel yet' : r.barrel > 6 ? 'Wave of the day' : 'Made it') : 'Held down', [[r.H.toFixed(1) + ' m', 'face'], [r.barrel.toFixed(1) + ' s', 'barrel'], [km + ' km/h', 'top speed'], [String(sc), 'score']], made ? `Best barrel ${stats.barrel.toFixed(1)} s · best score ${stats.score}` : flow.why]; flow.shown = false; }
+function result(made) { const r = S.ride; if (auto || !r) return; const sc = Math.round(r.score * (made ? 1 : .6)), km = Math.round(r.top * 3.6), rec = r.barrel > stats.barrel && r.barrel > .5; stats.rides++; stats.barrel = Math.max(stats.barrel, r.barrel); stats.speed = Math.max(stats.speed, km); stats.score = Math.max(stats.score, sc); try { localStorage.setItem('surf-breaks-best', JSON.stringify(stats)); } catch { } const mvTxt = r.moves?.length ? `${r.moves.join(' · ')} · ` : ''; flow.res = [made ? (rec ? 'Longest barrel yet' : r.barrel > 6 ? 'Wave of the day' : 'Made it') : 'Held down', [[r.H.toFixed(1) + ' m', 'face'], [r.barrel.toFixed(1) + ' s', 'barrel'], [km + ' km/h', 'top speed'], [String(sc), 'score']], made ? `${mvTxt}Best barrel ${stats.barrel.toFixed(1)} s · best score ${stats.score}` : flow.why]; flow.shown = false; }
 function showResult() { const [h, rows, foot] = flow.res; panel.result(h, rows, foot); const e = $('#say'); e.innerHTML = ''; const b = document.createElement('b'); b.textContent = h; const s = document.createElement('span'); s.textContent = rows.map(r => r[0] + ' ' + r[1]).join('  ·  ') + (foot ? '\n' + foot : ''); e.append(b, s); e.classList.add('on'); msg = { t: 99 }; flow.shown = true; }
 function burst(n) { const p = S.pos, J = () => Math.random() - .5; for (let i = 0; i < n; i++) splash.emit(p[0] + J() * 2, p[1] + .3, p[2] + J() * 2, S.v[0] + J() * 7, 1 + Math.random() * 5, S.v[2] + J() * 7, .4, 1.6, 1.2, .9, i % 4, 7, J()); }
-function autopilot() { const w = W.nearest(S.X), ta = (S.pos[0] - w.x) / W.c; input.paddle = S.state !== 'ride' && ta > 0 && ta < 4.2 ? .8 : S.state === 'prone' ? .8 : 0; input.popup = S.caught && S.state === 'prone' && S.v[0] > W.c * .6; const t = S.ride ? S.ride.t : 0; input.lean = S.ride && !S.barrel && t > 1.5 ? (W.b.hollow > .6 ? .4 : .8) * Math.sin(t * 1.9) : 0; input.crouch = S.barrel ? .75 : .3; input.stall = 0; input.trim = 0; input.turn = 0; }
+function autopilot() { const w = W.nearest(S.X), ta = (S.pos[0] - w.x) / W.c; input.paddle = S.state !== 'ride' && ta > 0 && ta < 4.2 ? .8 : S.state === 'prone' ? .8 : 0; input.popup = S.caught && S.state === 'prone' && S.v[0] > W.c * .6; const t = S.ride ? S.ride.t : 0; input.lean = S.ride && !S.barrel && t > 1.5 ? (W.b.hollow > .6 ? .4 : .8) * Math.sin(t * 1.9) : 0; input.crouch = S.barrel ? .75 : .3; input.stall = 0; input.trim = 0; input.turn = 0; input.sit = false; }
 // ---------- headset input ----------
 const ctl = [0, 1].map(i => { const c = R.xr.getController(i), g = R.xr.getControllerGrip(i), line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V3(0, 0, -.05), V3(0, 0, -1.6)]), new THREE.LineBasicMaterial({ color: '#dff6f2', transparent: true, opacity: .55 })); line.visible = false; c.add(line); rig.add(c, g); const o = { c, g, line, src: null, p: null, pv: V3(), stroke: 0, wet: false }; c.addEventListener('connected', e => o.src = e.data); c.addEventListener('disconnected', () => { o.src = null; o.p = null; }); c.addEventListener('selectstart', () => { if (panel.menuOn) panel.click(ray(o)); }); return o; });
 const ray = o => { const m = o.c.matrixWorld, r = new THREE.Raycaster(); r.ray.origin.setFromMatrixPosition(m); r.ray.direction.set(0, 0, -1).transformDirection(m); return r; };
@@ -146,19 +156,41 @@ const headL = V3(0, 1.6, 0), headQ = Q(), hands = { left: null, right: null };
 function readXR(frame, dt) {
   const ref = R.xr.getReferenceSpace(), vp = frame.getViewerPose(ref); if (!vp) return; const p = vp.transform.position, o = vp.transform.orientation; const hv = (p.y - pointer.hy) / Math.max(dt, .004); pointer.hv = mix(pointer.hv, hv, .4); headL.set(p.x, p.y, p.z); headQ.set(o.x, o.y, o.z, o.w); pointer.hy = p.y; pointer.hx = p.x; pointer.hz = p.z; pointer.max = Math.max(pointer.max - dt * .004, p.y); if (!pointer.init) { pointer.init = true; pointer.cx = p.x; pointer.cz = p.z; pointer.max = p.y; const e = new THREE.Euler().setFromQuaternion(headQ, 'YXZ'); pointer.yaw0 = e.y; }
   pointer.low = Math.min(pointer.low + dt * .10, p.y); let sx = 0, sy = 0, squeeze = 0, thrust = 0, push = 0, wall = 0; const pj = Math.sin(pointer.yaw0), pk = Math.cos(pointer.yaw0), fwd = V3(-pj, 0, -pk), right = V3(pk, 0, -pj); // the surfer's own forward, in room space
+  const handBack = { left: 0, right: 0 }, handWet = { left: false, right: false }, handPalm = { left: null, right: null }, handCtl = { left: null, right: null };
     for (const h of ['left', 'right']) { const k = ctl.find(c => c.src?.handedness === h); let pos = null, quat = null, joints = null; if (k) { if (k.src.hand && frame.getJointPose) { joints = {}; for (const j of k.src.hand.values()) { const a = frame.getJointPose(j, ref); if (a) { const t = a.transform; joints[j.jointName] = { p: V3(t.position.x, t.position.y, t.position.z), q: Q().set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w) }; } } if (joints.wrist) { pos = joints.wrist.p; quat = joints.wrist.q; } else joints = null; } if (!pos && k.src.gripSpace) { const a = frame.getPose(k.src.gripSpace, ref); if (a) { const t = a.transform; quat = Q().set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w).multiply(HANDQ[h === 'left' ? 0 : 1]); pos = V3(t.position.x, t.position.y, t.position.z).add(V3(0, 0, .085).applyQuaternion(quat)); } } }
     hands[h] = pos ? { p: pos, q: quat, j: joints, grip: [k.src.gamepad?.buttons[0]?.value || 0, k.src.gamepad?.buttons[1]?.value || 0] } : null; if (!k || !pos) { if(k){k.p=null;k.in=false;} continue; }
-    const v = k.p ? pos.clone().sub(k.p).divideScalar(Math.max(dt, .004)) : V3(); k.p = pos.clone(); k.pv.lerp(v, .5); const back = -k.pv.dot(fwd), below = headL.y - pos.y, wp = rig.localToWorld(pos.clone());
-    const palm = rig.localToWorld(pos.clone().add(V3(0, 0, -.10).applyQuaternion(quat))); let wet = false; if (S.state !== 'ride') wet = palm.y < S.pos[1] + .10; else { k.n = ((k.n || (h === 'left' ? 0 : 2)) + 1) % 4; if (k.n === 0) k.in = W.inside(palm.x, palm.y, palm.z); wet = k.in; }
-    if (!panel.menuOn && S.state !== 'ride' && back > .45 && (wet || (cfg.assist < 2 && below > .28))) { thrust += clamp(back / 1.5, 0, 1); if (!k.stroke) { k.stroke = 1; snd.paddle(back / 2); buzz1(k, .35, 90); for (let i = 0; i < 5; i++) splash.emit(palm.x, S.pos[1] + .05, palm.z, S.v[0] - .8 * Math.random(), .6 + Math.random() * 1.3, S.v[2] + (Math.random() - .5), .05, .26, .55, .8, 3); splash.emit(palm.x, S.pos[1] + .30, palm.z, S.v[0] * .5, .1, S.v[2] * .5, .22, .30, .5, .7, 0, .4, 0); } } else if (back < .1) k.stroke = 0;
+    const v = k.p ? pos.clone().sub(k.p).divideScalar(Math.max(dt, .004)) : V3(); k.p = pos.clone(); k.pv.lerp(v, .5); const back = -k.pv.dot(fwd), below = headL.y - pos.y;
+    const palm = rig.localToWorld(pos.clone().add(V3(0, 0, -.10).applyQuaternion(quat))); let wet = false; if (S.state !== 'ride') wet = palm.y < S.pos[1] + .16; else { k.n = ((k.n || (h === 'left' ? 0 : 2)) + 1) % 4; if (k.n === 0) k.in = W.inside(palm.x, palm.y, palm.z); wet = k.in; }
+    handBack[h] = back; handWet[h] = wet || (cfg.assist < 2 && below > .24); handPalm[h] = palm; handCtl[h] = k;
+    if (!panel.menuOn && S.state !== 'ride' && back > .45 && handWet[h]) { thrust += clamp(back / 1.5, 0, 1); if (!k.stroke) { k.stroke = 1; snd.paddle(back / 2); buzz1(k, .35, 90); for (let i = 0; i < 5; i++) splash.emit(palm.x, S.pos[1] + .05, palm.z, S.v[0] - .8 * Math.random(), .6 + Math.random() * 1.3, S.v[2] + (Math.random() - .5), .05, .26, .55, .8, 3); splash.emit(palm.x, S.pos[1] + .30, palm.z, S.v[0] * .5, .1, S.v[2] * .5, .22, .30, .5, .7, 0, .4, 0); } } else if (back < .1) k.stroke = 0;
     if (!panel.menuOn && wet && S.state === 'ride') { if(cfg.steer==='blend')wall += .6; if (Math.random() < .8) splash.emit(palm.x, palm.y, palm.z, S.v[0] * .55 + (Math.random() - .5), S.v[1] + Math.random() * 1.6, S.v[2] * .45 + (Math.random() - .5), .06, .34, .55, .9, Math.random() < .6 ? 3 : 2); buzz1(k, .28, 30); }
     if (k.pv.y < -.95 && back < .6 && below < .75) push++;
     const gp = k.src.gamepad; if (gp) { const ax = gp.axes; sx+=curve(ax[2]??ax[0]);sy+=curve(ax[3]??ax[1]);
       squeeze=Math.max(squeeze,gp.buttons[0]?.value||0); const id = h; if (pressed(id + 'a', gp.buttons[4]?.pressed)) wantPop = .5; if (pressed(id + 'b', gp.buttons[5]?.pressed)) toggleMenu(); if (pressed(id+'stick',gp.buttons[3]?.pressed)) recenter();
       if(S.state==='ride')wall+=(gp.buttons[1]?.value||0)*.49; }
     k.line.visible = panel.menuOn; }
+  // Opposite-hand board spin in lineup: one hand pulls back while the other pushes forward!
+  let handSpin = 0;
+  if (!panel.menuOn && S.state !== 'ride' && (handWet.left || handWet.right)) {
+    const opp = (handBack.right > .22 && handBack.left < -.18) || (handBack.left > .22 && handBack.right < -.18);
+    if (opp) {
+      handSpin = clamp((handBack.left - handBack.right) / 1.15, -1, 1);
+      // Do not force sit->prone transition while intentionally counter-paddling to spin
+      if (S.state === 'sit') thrust = 0;
+      else thrust *= .25;
+      if (Math.random() < dt * 14) {
+        for (const h of ['left', 'right']) if (handPalm[h]) {
+          const pm = handPalm[h], dir = Math.sign(handBack[h]);
+          splash.emit(pm.x, S.pos[1] + .04, pm.z, S.v[0] - S.h[0] * dir * .9 + (Math.random() - .5) * .6, .45 + Math.random() * .7, S.v[2] - S.h[2] * dir * .9 + (Math.random() - .5) * .6, .05, .24, .45, .75, 3);
+        }
+        if (Math.random() < .35) { snd.paddle(.45); for (const h of ['left', 'right']) if (handCtl[h]) buzz1(handCtl[h], .22, 55); }
+      }
+    }
+  }
   if (S.state === 'prone' && S.caught && ((p.y - pointer.low > .19 && pointer.hv > .22) || push >= 2)) wantPop = .4;
-  input.paddle = Math.max(input.paddle - dt * .55, clamp(Math.max(thrust * .75,-sy), 0, 1)); input.turn = -clamp(sx, -1, 1);
+  input.paddle = Math.max(input.paddle - dt * .55, clamp(Math.max(thrust * .75,-sy), 0, 1));
+  input.turn = damp(input.turn, clamp(-sx + handSpin, -1, 1), 10, dt);
+  input.sit = S.state === 'prone' && !S.caught && (sy > .48 || (p.y - pointer.low > .24 && pointer.hv > .25));
   // Three comfortable ways to steer, all at once: shift your weight, tilt your arms like wings, or use a stick.
   const riding = S.state === 'ride', ex = p.x - pointer.cx, ez = p.z - pointer.cz, off = ex * right.x + ez * right.z, along = ex * fwd.x + ez * fwd.z, settle = riding && S.ride.t > 1.1 ? dt / 16 : Math.min(1, dt * 5); pointer.cx += ex * settle; pointer.cz += ez * settle;
   const dz = (x, d, r) => Math.sign(x) * clamp((Math.abs(x) - d) / r, 0, 1); let tilt = 0; if (riding && hands.left && hands.right && !ctl.some(c => c.in)) tilt = dz(hands.left.p.y - hands.right.p.y, .13, .34);
@@ -193,7 +225,7 @@ function cycle(k) {
   cfg[k]=list?list[(list.indexOf(cfg[k])+1)%list.length]:!cfg[k];
 }
 const intro = () => { if(!auto&&flow.easy){say(W.b.name,'Assisted takeoff · Look down the line',2.5);return;}
-  if (!auto) say(W.b.name, isXR() ? 'Look out to sea. When a set wave stands up, start paddling.' : K('Watch the horizon. Hold W to paddle when a wave comes.', 'Watch the horizon. Hold Paddle when a wave comes.'), 6); };
+  if (!auto) say(W.b.name, isXR() ? 'Paddle out toward a set wave, or sweep opposite hands to spin around and catch it.' : K('Hold W to paddle toward a wave · A / D spins the board around to catch it.', 'Hold Paddle to paddle out · Slide left/right to spin around.'), 6.5); };
 // ---------- flat-screen input ----------
 const cover=()=>auto&&!watching&&(!args.has('test')||args.has('cover'));
 const screenInput=new ScreenInput($('#c'),keys,look,()=>wantPop=.48,quit,()=>!cover()&&!isXR());
@@ -210,7 +242,7 @@ function showBreak(dt) {
   const x=W.wob(w,0);
   S.pos=[x+.5*H,0,0];S.X=x+.5*H;S.z=0;
   push();sunlight.step(W.t,{hs:0,ao:1});
-  U.uUnder.value=U.uBD.value.z=0;
+  U.uUnder.value=U.uBD.value.z=0;U.uPaddle.value.set(0,0,0,0);
   ocean.mesh.visible=edges.mesh.visible=spray.mesh.visible=burstSim.mesh.visible=true;
   boardRoot.visible=bodyRoot.visible=splash.mesh.visible=false;
   const portrait=cam.aspect<1;
@@ -228,7 +260,7 @@ function frameStep(dt, frame) {
   boardRoot.visible=bodyRoot.visible=splash.mesh.visible=true;
   if (auto) autopilot(); else if (xr && frame) readXR(frame, dt); else if (!xr) screenInput.read(dt,input,S); if (!auto) { input.popup = wantPop > 0 && S.state === 'prone'; wantPop -= dt; } const paused = panel.menuOn && xr; if (paused) {input.paddle=0;wantPop=0;panel.step(dt,headL,headQ,true);return;}
   if(flow.easy&&mode==='play'){
-    input.paddle=.85;input.turn=0;input.popup=S.state==='prone'&&S.caught;
+    input.paddle=.85;input.turn=0;input.sit=false;input.popup=S.state==='prone'&&S.caught;
   }
   // --- simulate
   if (S.state === 'ride') { hitT -= dt; if (hitT <= 0) { hitT = .04; input.hit = S.ride.t > 1 && W.inside(eyeW.x, eyeW.y, eyeW.z); } } else input.hit = false;
@@ -244,7 +276,7 @@ function frameStep(dt, frame) {
     S.v = wipe.v.toArray(); S.pos = wipe.p.toArray(); S.X = wipe.p.x; S.z = wipe.p.z; under = wipe.under ? 1 : 0; snd.under(wipe.under ? wipe.power : 0); if (wipe.under && Math.random() < wipe.power * dt * 14) buzz(.3 + .7 * Math.random(), 60 + 90 * Math.random()); if (wipe.under && Math.random() < wipe.power * dt * 2.2) snd.thud(.3 + .5 * Math.random());
     if (flow.up && flow.t > flow.up + .5 && !flow.shown && !auto) showResult(); if ((flow.up && flow.t > flow.up + (auto ? 1.2 : 4.6)) || flow.t > 13 || (!auto && wantPop > 0 && flow.t > 2.5)) { wantPop = 0; flow.t = -99; flow.up = 0; blink(() => { hush(); lineup(); }, 1.8); } }
   if (mode === 'out') { flow.t += dt; const a = W.at(S.X, S.z), wv = S.v; for (let i = 0; i < 3; i++) wv[i] *= Math.exp(-dt * .55); S.X += wv[0] * dt * .8; S.z += wv[2] * dt; S.s = a; S.pos = a.P.slice(); S.N = a.N; if (flow.t > .8 && !flow.shown && !auto) showResult(); if (flow.t > (auto ? 3.5 : 6.5)) { flow.t = -99; blink(() => { hush(); lineup(); }, 1.6); } }
-  if (mode === 'play' && S.state !== 'ride' && Math.abs(S.pos[0]) > 45 && !fade.cb) blink(() => { lineup(); if (!auto) say('Back in the lineup', '', 2); }, 2);
+  if (mode === 'play' && S.state !== 'ride' && (S.pos[0] > 48 || S.pos[0] < -78) && !fade.cb) blink(() => { lineup(); if (!auto) say('Back in the lineup', '', 2); }, 2);
   push();
   sunlight.step(W.t,S.s);
   // --- board
@@ -252,48 +284,160 @@ function frameStep(dt, frame) {
   if (mode !== 'wipe' && W.list.length) { // follow the chord of the surface along the board, so it bridges the curve of the face instead of cutting it
     const w = W.nearest(S.X), rch = .62 * L, step = (sg) => { const a = S.s, t1 = a.TX, t2 = a.TZ, A = t1[0] * t1[0] + t1[1] * t1[1], B = t1[0] * t2[0] + t1[1] * t2[1], C = t2[0] * t2[0] + t2[1] * t2[1] + 1, e = (hd[0] * t1[0] + hd[1] * t1[1]) * sg * rch, f = (hd[0] * t2[0] + hd[1] * t2[1] + hd[2]) * sg * rch, D = A * C - B * B || 1; return W.at(S.X + clamp((e * C - f * B) / D, -1.3, 1.3), S.z + clamp((f * A - e * B) / D, -1.3, 1.3), w).P; };
     const a = step(1), b = step(-1), ch = V3(a[0] - b[0], a[1] - b[1], a[2] - b[2]).normalize(); if (ch.dot(X) > .6) X = ch; const mid = V3((a[0] + b[0]) / 2 - S.pos[0], (a[1] + b[1]) / 2 - S.pos[1], (a[2] + b[2]) / 2 - S.pos[2]).dot(tmp); seat += (clamp(mid, -.02, .16) - seat) * Math.min(1, dt * 14); }
-  const Z = X.clone().cross(tmp).normalize(), Y = Z.clone().cross(X).normalize(); m4.makeBasis(X, Y, Z); const rollT = riding ? clamp(S.lean * .42 + (S.turnRate || 0) * -.055, -.62, .62) : stt === 'sit' ? .03 * Math.sin(tm * 1.1) : .035 * Math.sin(tm * 5) * input.paddle; bank += (rollT - bank) * Math.min(1, dt * 9); const pitch = riding ? .036 + clamp(-(S.trim || 0), -.4, 1) * .064 : stt === 'sit' ? .051 : .026;
-  bq.setFromRotationMatrix(m4).multiply(Q().setFromAxisAngle(V3(1, 0, 0), bank)).multiply(Q().setFromAxisAngle(V3(0, 0, 1), pitch));
-  boardRoot.quaternion.slerp(bq, 1 - Math.exp(-dt * 20)); const lift = seat + (riding ? .009 + Math.abs(bank) * .042 : stt === 'sit' ? -.009 : .001); boardRoot.position.set(S.pos[0], S.pos[1], S.pos[2]).addScaledVector(Y, lift); boardRoot.visible = true; if (mode === 'wipe') { boardRoot.position.copy(wipe.bp); boardRoot.quaternion.copy(wipe.bq); } rider.cord.visible = rider.cuff.visible = mode !== 'wipe';
-  boardRoot.updateMatrixWorld(); U.uBI.value.copy(boardRoot.matrixWorld).invert(); U.uRailSide.value=bank; U.uBD.value.set(.99 * L, .245 * (1+(L-1)*.25), mode !== 'wipe' ? 1 : 0, riding ? clamp((S.vr || 0) / 14, 0, 1) : stt === 'prone' ? .55 * input.paddle : .06);
+  const Z = X.clone().cross(tmp).normalize(), Y = Z.clone().cross(X).normalize(); m4.makeBasis(X, Y, Z);
+  const spinMag = Math.abs(S.spin || 0), whipMag = Math.abs(S.tailWhip || 0);
+  const rollT = riding
+    ? clamp(S.lean * .44 + (S.turnRate || 0) * -.065 - (S.tailWhip || 0) * .12, -.68, .68)
+    : stt === 'sit'
+      ? .03 * Math.sin(tm * 1.1) + (S.spin || 0) * .06
+      : .038 * Math.sin(strokeT * Math.PI * 2) * clamp(input.paddle, 0, 1) + (S.spin || 0) * .04;
+  bank += (rollT - bank) * Math.min(1, dt * 9);
+  // Subtle paddling nose bob in and out of the water (strictly clamped so the nose never pearls!),
+  // and realistic tail-sink / nose-lift when spinning the board around while sitting.
+  const surfSlope = S.s ? (S.s.TX[1] * hd[0] + S.s.TZ[1] * hd[2]) : 0;
+  const paddleSpd = stt === 'prone' ? clamp(Math.hypot(S.v[0], S.v[2]) / 3.4 + input.paddle * .52, 0, 1) : 0;
+  const proneBob = stt === 'prone'
+    ? clamp(.026 - .017 * Math.sin(strokeT * Math.PI * 4) * clamp(input.paddle + .25, 0, 1) + .011 * Math.sin(tm * 2.1) + clamp(surfSlope * .065, -.018, .032), .002, .068)
+    : .026;
+  const bowDip = stt === 'prone' ? clamp((.030 - proneBob) / .028, 0, 1) * paddleSpd : 0;
+  const pitch = riding
+    ? .036 + clamp(-(S.trim || 0), -.4, 1) * .064 + whipMag * .035
+    : stt === 'sit'
+      ? .051 + spinMag * .17
+      : proneBob;
+  bq.setFromRotationMatrix(m4)
+    .multiply(Q().setFromAxisAngle(V3(0, 1, 0), riding ? -(S.tailSlide || 0) : 0))
+    .multiply(Q().setFromAxisAngle(V3(1, 0, 0), bank))
+    .multiply(Q().setFromAxisAngle(V3(0, 0, 1), pitch));
+  boardRoot.quaternion.slerp(bq, 1 - Math.exp(-dt * 20));
+  const lift = seat + (riding ? .009 + Math.abs(bank) * .042 : stt === 'sit' ? -.009 - spinMag * .022 : .002 - bowDip * .009 + .004 * Math.sin(tm * 2.3));
+  boardRoot.position.set(S.pos[0], S.pos[1], S.pos[2]).addScaledVector(Y, lift); boardRoot.visible = true; if (mode === 'wipe') { boardRoot.position.copy(wipe.bp); boardRoot.quaternion.copy(wipe.bq); } rider.cord.visible = rider.cuff.visible = mode !== 'wipe';
+  boardRoot.updateMatrixWorld(); U.uBI.value.copy(boardRoot.matrixWorld).invert(); U.uRailSide.value = bank;
+  U.uBD.value.set(.99 * L, .245 * (1 + (L - 1) * .25), mode !== 'wipe' ? 1 : 0, riding ? clamp((S.vr || 0) / 14 + (S.sprayPower || 0) * .45, 0, 1.35) : stt === 'prone' ? .55 * input.paddle : .06);
+  U.uPaddle.value.set(mode === 'wipe' ? 0 : paddleSpd, strokeT * 6.283, bowDip, mode === 'wipe' || riding ? 0 : spinMag);
   // --- eyes and rig
   const st = S.state, target = st === 'sit' ? .84 : st === 'prone' ? .44 : st === 'wipe' ? .4 : 0; axis.lerp(tmp.set(0, 1, 0).lerp(Y, st === 'ride' ? .42 : .15).normalize(), 1 - Math.exp(-dt * 7)); let ey;
   if (xr) { const seated = Math.max(0, 1.52 - pointer.max); ey = st === 'ride' || st === 'out' ? pointer.hy + seated - Math.max(0,.40*input.crouch-(pointer.max-pointer.hy)) : target + (pointer.hy - pointer.max) * (st === 'sit' ? .6 : 1) * 0 + clamp(pointer.hy - (pointer.ref ?? pointer.hy), -.16, .5); if (pointer.st !== st) { pointer.st = st; pointer.ref = pointer.hy; } pointer.ref = mix(pointer.ref, pointer.hy, dt * .35); } else ey = st === 'ride' || st === 'out' ? 1.50 - .42 * input.crouch - .10 * Math.abs(S.lean || 0) : target;
   eye.h += (ey - eye.h) * (1 - Math.exp(-dt * (xr && st === 'ride' ? 9 : 6))); if (xr && st === 'ride' && Math.abs(ey - eye.h) < .12) eye.h = ey;
-  let gy; if (st === 'ride') { const down = rigYaw([0, 0, S.wave.dir]), hy = rigYaw([hd[0], 0, hd[2]]), k = S.barrel ? .84 : .58; let d = down - hy; d = Math.atan2(Math.sin(d), Math.cos(d)); gy = hy + d * k; } else gy = rigYaw([hd[0], 0, hd[2]]); if (mode !== 'wipe') { let d = gy - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += clamp(d * 3.0, -1.5, 1.5) * dt; }
+  let gy; if (st === 'ride') { const down = rigYaw([0, 0, S.wave.dir]), hy = rigYaw([hd[0], 0, hd[2]]), k = S.barrel ? .84 : .58; let d = down - hy; d = Math.atan2(Math.sin(d), Math.cos(d)); gy = hy + d * k; } else gy = rigYaw([hd[0], 0, hd[2]]); if (mode !== 'wipe') { let d = gy - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const yawSp = st === 'ride' ? 1.5 : 2.8; yaw += clamp(d * (st === 'ride' ? 3.0 : 5.0), -yawSp, yawSp) * dt; }
   eyeW.set(S.pos[0], S.pos[1], S.pos[2]).addScaledVector(Y, lift + .03).addScaledVector(axis, eye.h); if (st === 'sit') eyeW.addScaledVector(X, -.16); if (st === 'prone') eyeW.addScaledVector(X, .12);
   if (mode === 'wipe') { const k = wipe.shake * (wipe.full ? .10 : .03), j = () => (Math.random() - .5) * k; eyeW.copy(wipe.p).add(tmp.set(j(), j(), j())); eye.h = .4; viewQ.copy(wipe.view); bodyQ.slerp(viewQ, 1 - Math.exp(-dt * 7)); fwdW.set(0, 0, -1).applyQuaternion(viewQ); yaw = Math.atan2(-fwdW.x, -fwdW.z);
     if (xr) { rig.quaternion.copy(viewQ).multiply(lookQ.setFromAxisAngle(UP, -(pointer.yaw0 || 0))); rig.position.copy(eyeW).sub(tmp.copy(headL).applyQuaternion(rig.quaternion)); }
     else { rig.quaternion.copy(viewQ); rig.position.copy(eyeW); cam.position.set(0, 0, 0); cam.rotation.set(look.p + j() * .5, look.y + j() * .5, 0, 'YXZ'); } }
   else if (xr) { const y = yaw - (pointer.yaw0 || 0); rig.rotation.set(0, y, 0); tmp.set(pointer.cx, headL.y, pointer.cz).applyAxisAngle(UP, y); if (st !== 'ride') tmp.set(headL.x, headL.y, headL.z).applyAxisAngle(UP, y); rig.position.copy(eyeW).sub(tmp); if (st === 'ride') eyeW.add(tmp.set(headL.x - pointer.cx, 0, headL.z - pointer.cz).applyAxisAngle(UP, y)); fwdW.set(0, 0, -1).applyQuaternion(headQ).applyAxisAngle(UP, y); }
   else { rig.rotation.set(0, 0, 0); rig.position.copy(eyeW); const roll = st === 'ride' ? -S.lean * .10 : 0; cam.position.set(0, 0, 0); cam.rotation.set(look.p + (st === 'ride' ? -.02 : 0), yaw + look.y + screenInput.glance, roll, 'YXZ'); fwdW.set(0, 0, -1).applyEuler(cam.rotation);  }
-  // --- foam solver: the board carves its own wash into it
-  { const rl = foam.u.uRail.value, rv = foam.u.uRailV.value, wt = S.water || [0, 0, 0]; rl.set(S.X, S.z, boardRoot.visible && mode !== 'wipe' ? U.uBD.value.w : 0, .42 + .40 * Math.abs(S.lean || 0)); rv.set((S.v[0] - wt[0]) * .10, (S.v[2] - wt[2]) * .10, 1.6, 0); if (foam.on) foam.step(R, dt, S.X, S.z, xr); }
+  // --- foam solver: the board carves its own wash into it (wider & brighter on sharp tail whips)
+  { const rl = foam.u.uRail.value, rv = foam.u.uRailV.value, wt = S.water || [0, 0, 0], spP = S.sprayPower || 0;
+    const foamWash = boardRoot.visible && mode !== 'wipe' ? (riding ? U.uBD.value.w + spP * .95 : stt === 'prone' ? .14 * paddleSpd : .05 * spinMag) : 0;
+    rl.set(S.X, S.z, foamWash, .42 + .42 * Math.abs(S.lean || 0) + .55 * spP);
+    rv.set((S.v[0] - wt[0]) * .10, (S.v[2] - wt[2]) * .10, 1.6 + spP * 1.4, 0);
+    if (foam.on) foam.step(R, dt, S.X, S.z, xr); }
   // --- body: solved in world axes around the board, so nothing ever twists with the rig
   if (mode === 'wipe') { // limbs go where the water sends them
     bodyRoot.position.copy(eyeW); rig.updateMatrixWorld(); let hs = null; if (xr) { hs = {}; for (const h of ['left', 'right']) if (hands[h]) { const a = hands[h]; hs[h] = { p: rig.localToWorld(a.p.clone()).sub(eyeW), q: a.q.clone().premultiply(rig.quaternion), grip: a.grip }; } lookQ.copy(headQ).premultiply(rig.quaternion); } else cam.getWorldQuaternion(lookQ);
     bX.set(0, 0, -1).applyQuaternion(bodyQ); bY.set(0, 1, 0).applyQuaternion(bodyQ); bZ.set(1, 0, 0).applyQuaternion(bodyQ); rider.body.bias.value = 0; rider.body.near.value = xr ? .17 : .30; rider.body.pose({ state: 'tumble', X: bX, Y: bY, Z: bZ, O: bO.set(0, 0, 0), eye: V3(), look: lookQ, hands: hs, stand: 1.62, dt, t: tm, power: wipe.up ? .25 : .25 + .75 * wipe.power }); }
   else { bodyRoot.position.copy(boardRoot.position); bX.set(1, 0, 0).applyQuaternion(boardRoot.quaternion); bY.set(0, 1, 0).applyQuaternion(boardRoot.quaternion); bZ.set(0, 0, 1).applyQuaternion(boardRoot.quaternion); const bst = st === 'wipe' ? 'ride' : st, deck = bst === 'ride' || bst === 'out' ? .062 : .055; bO.copy(bY).multiplyScalar(deck); strokeT += dt * (.15 + input.paddle * .95); const rel = eyeW.clone().sub(bodyRoot.position); let hs = null;
     if (xr) { rig.updateMatrixWorld(); lookQ.copy(headQ).premultiply(rig.quaternion); hs = {}; const cv = v => rig.localToWorld(v.clone()).sub(bodyRoot.position); for (const h of ['left', 'right']) if (hands[h]) { const a = hands[h], o = hs[h] = { p: cv(a.p), q: a.q.clone().premultiply(rig.quaternion), grip: a.grip }; if (a.j) { o.j = {}; for (const n in a.j) o.j[n] = { p: cv(a.j[n].p) }; } } } else lookQ.setFromEuler(cam.rotation);
-    rider.body.bias.value = .008; rider.body.near.value = .035; rider.pose({ state: bst === 'out' ? 'ride' : bst, X: bX, Y: bY, Z: bZ, O: bO, eye: rel, look: lookQ, hands: hs, goofy: cfg.stance === 'goofy', crouch: input.crouch, stand: xr ? clamp(Math.max(pointer.max, 1.5), 1.45, 1.9) : 1.62, dt, t: tm, stroke: strokeT, length:L, trim:S.trim, lean: S.lean || 0 }); }
+    rider.body.bias.value = .008; rider.body.near.value = .035; rider.pose({ state: bst === 'out' ? 'ride' : bst, X: bX, Y: bY, Z: bZ, O: bO, eye: rel, look: lookQ, hands: hs, goofy: cfg.stance === 'goofy', crouch: input.crouch, stand: xr ? clamp(Math.max(pointer.max, 1.5), 1.45, 1.9) : 1.62, dt, t: tm, stroke: strokeT, length: L, trim: S.trim, lean: S.lean || 0, spin: S.spin || 0, paddle: input.paddle, tailWhip: S.tailWhip || 0 }); }
   sun.target.position.copy(boardRoot.position).addScaledVector(UP, .5); sun.position.copy(sun.target.position).addScaledVector(U.uSunDir.value, 4.5); sun.target.updateMatrixWorld();
-  // --- spray and foam from the board
-  const sp = S.vr || 0; if (st === 'ride' && mode === 'play') { const tr = Math.abs(S.turnRate || 0), q = clamp((tr - .5) * .55 + Math.abs(S.slip) * .10, 0, 1) * clamp(sp / 10, 0, 1), side = -Math.sign(bank || 1), J = () => Math.random() - .5, tail = -.62 * L; // buried rail throws a fan off the back of the board
-    if (Math.random() < q * dt * 75) { const o = bX.clone().multiplyScalar(tail + J() * .3).addScaledVector(bZ, .20 * side).add(boardRoot.position), v = bZ.clone().multiplyScalar(side * (2.2 + 3.2 * q)).addScaledVector(bX, -1.6).addScaledVector(bY, 1.6 + 3.4 * q); splash.emit(o.x, o.y + .05, o.z, S.v[0] * .42 + v.x + J(), S.v[1] * .5 + v.y + J(), S.v[2] * .42 + v.z + J(), .22, .75 + .95 * q, .85, .95, Math.random() < .45 ? 1 : 0, 6.5, J() * .8); }
-    for (let i = 0, c = Math.floor(q * 3 + Math.random()); i < c; i++) splash.emit(boardRoot.position.x + bX.x * tail + bZ.x * .2 * side, boardRoot.position.y + bX.y * tail + .06, boardRoot.position.z + bX.z * tail + bZ.z * .2 * side, S.v[0] * .45 - bX.x * 2 + bZ.x * side * 3 + J() * 2.4, S.v[1] * .5 + 1.6 + bY.y * 3.4 * q * Math.random(), S.v[2] * .45 - bX.z * 2 + bZ.z * side * 3 + J() * 2.4, .16, .60 + .5 * q, .8, .95, 3);
-    if (Math.random() < clamp(sp / 16, 0, 1) * dt * 40) { const e = Math.random() < .5 ? 1 : -1, x = .30 + J() * .4; splash.emit(boardRoot.position.x + bX.x * x + bZ.x * .22 * e, boardRoot.position.y + bX.y * x + .02, boardRoot.position.z + bX.z * x + bZ.z * .22 * e, S.v[0] * .72 + bZ.x * e * 1.2, S.v[1] * .6 + .7, S.v[2] * .72 + bZ.z * e * 1.2, .05, .22, .4, .75, 3); }
-    if (tr > 1.6 && Math.random() < .25) buzz(clamp(tr / 9, .1, .45), 40); if (S.foamT > 0) buzz(.6, 50); }
-  if (st !== 'ride' && !xr && input.paddle > .3 && Math.random() < dt * 5) { const e = Math.random() < .5 ? 1 : -1, o = bX.clone().multiplyScalar(.45).addScaledVector(bZ, .34 * e).add(boardRoot.position); splash.emit(o.x, o.y + .24, o.z, S.v[0] * .4, .1, S.v[2] * .4, .22, .28, .5, .8, 0, .4, 0); } splash.step(dt); world.step(tm, W, eyeW.x, eyeW.z, !!under);
+  // --- tail-whip spray fan, rail spray, and paddling/spinning splashes
+  carveSndT = Math.max(0, carveSndT - dt);
+  const sp = S.vr || 0;
+  if (st === 'ride' && mode === 'play') {
+    const tr = Math.abs(S.turnRate || 0), spP = S.sprayPower || 0, whip = Math.abs(S.tailWhip || 0);
+    const q = clamp(Math.max((tr - .42) * .48 + Math.abs(S.slip) * .08, spP) * clamp(sp / 9, 0, 1), 0, 1);
+    const side = -Math.sign(bank || (S.tailWhip ? -S.tailWhip : 1)), J = () => Math.random() - .5;
+    // Arcing rooster-tail spray fan thrown off the tail & outside rail on turns (dramatic buckets on sharp tail whips!)
+    if (q > .08) {
+      const sheetRate = (45 + 135 * whip) * q * dt;
+      for (let i = 0, c = Math.floor(sheetRate) + (Math.random() < sheetRate % 1 ? 1 : 0); i < c; i++) {
+        const u = Math.random(); // 0 = rear rail, 1 = tail tip
+        const along = (-0.36 - u * .58) * L;
+        const railZ = (.22 * (1 - u * .55)) * side;
+        const o = bX.clone().multiplyScalar(along).addScaledVector(bZ, railZ).add(boardRoot.position);
+        const fanSpeed = 2.6 + 5.6 * q + 2.8 * whip * u;
+        const fanUp = 1.9 + 4.4 * q + 2.4 * whip * (.4 + .6 * u);
+        const fanBack = -1.6 - 2.6 * q - 1.5 * whip;
+        const v = bZ.clone().multiplyScalar(side * fanSpeed * (.75 + .5 * Math.random()))
+          .addScaledVector(bX, fanBack * (.7 + .6 * Math.random()))
+          .addScaledVector(bY, fanUp * (.65 + .7 * Math.random()));
+        const isMist = whip > .35 && Math.random() < .26;
+        const book = isMist ? 2 : (Math.random() < .58 ? 1 : 0);
+        splash.emit(
+          o.x, o.y + .06, o.z,
+          S.v[0] * .38 + v.x + J() * 1.1, S.v[1] * .45 + v.y + J() * .8, S.v[2] * .38 + v.z + J() * 1.1,
+          isMist ? .28 : .24, isMist ? 1.45 + .9 * whip : .85 + 1.15 * q + .55 * whip,
+          isMist ? 1.15 : .78 + .35 * whip, isMist ? .58 : .92,
+          book, isMist ? 2.4 : 7.8, J() * 1.2, isMist ? 1.6 : .45
+        );
+      }
+      // Sparkling high-arc droplet plume fanning off the tail whip
+      const dropRate = (65 + 170 * whip) * q * dt;
+      for (let i = 0, c = Math.floor(dropRate) + (Math.random() < dropRate % 1 ? 1 : 0); i < c; i++) {
+        const u = Math.random();
+        const along = (-0.42 - u * .54) * L;
+        const o = bX.clone().multiplyScalar(along).addScaledVector(bZ, .20 * (1 - u * .45) * side).add(boardRoot.position);
+        const v = bZ.clone().multiplyScalar(side * (3.2 + 6.4 * q + 2.4 * whip) * (.65 + .7 * Math.random()))
+          .addScaledVector(bX, (-1.8 - 2.8 * q) * (.6 + .8 * Math.random()))
+          .addScaledVector(bY, (2.2 + 5.2 * q + 2.6 * whip) * (.55 + .8 * Math.random()));
+        splash.emit(
+          o.x, o.y + .07, o.z,
+          S.v[0] * .40 + v.x + J() * 1.6, S.v[1] * .45 + v.y + J() * 1.2, S.v[2] * .40 + v.z + J() * 1.6,
+          .14, .58 + .65 * q + .35 * whip, .72 + .35 * Math.random(), .95,
+          3, 9.2, Math.random() * 6.3, .28
+        );
+      }
+      if (whip > .48 && carveSndT <= 0) { snd.carve(whip); carveSndT = .55; }
+    }
+    // Fine mist from forward rail slicing the wave face at speed
+    if (Math.random() < clamp(sp / 15, 0, 1) * dt * 45) { const e = Math.random() < .5 ? 1 : -1, x = .30 + J() * .4; splash.emit(boardRoot.position.x + bX.x * x + bZ.x * .22 * e, boardRoot.position.y + bX.y * x + .02, boardRoot.position.z + bX.z * x + bZ.z * .22 * e, S.v[0] * .72 + bZ.x * e * 1.2, S.v[1] * .6 + .7, S.v[2] * .72 + bZ.z * e * 1.2, .05, .22, .4, .75, 3); }
+    if (tr > 1.5 && Math.random() < .28) buzz(clamp(tr / 8 + whip * .3, .1, .55), 45); if (S.foamT > 0) buzz(.6, 50);
+  }
+  // Subtle paddle hand & opposite-hand spin splashes on screen
+  if (st !== 'ride' && !xr) {
+    if (input.paddle > .3 && Math.random() < dt * 6) {
+      const e = Math.random() < .5 ? 1 : -1, o = bX.clone().multiplyScalar(.45).addScaledVector(bZ, .34 * e).add(boardRoot.position);
+      splash.emit(o.x, o.y + .20, o.z, S.v[0] * .4 - bX.x * .5, .15, S.v[2] * .4 - bX.z * .5, .18, .26, .48, .65, 0, .4, 0);
+    }
+    if (spinMag > .15 && Math.random() < dt * 11 * spinMag) {
+      const sgn = Math.sign(S.spin || 1);
+      for (const sideS of [-1, 1]) {
+        // Left hand (sideS=-1 in Z) pushes forward on right turn, right hand (sideS=+1) pulls back
+        const pushDir = -sideS * sgn;
+        const o = bX.clone().multiplyScalar(.16 + pushDir * .16).addScaledVector(bZ, .36 * sideS).add(boardRoot.position);
+        splash.emit(o.x, o.y + .06, o.z, S.v[0] * .4 + bX.x * pushDir * .9 + (Math.random() - .5) * .4, .35 + Math.random() * .45, S.v[2] * .4 + bX.z * pushDir * .9 + (Math.random() - .5) * .4, .05, .22, .42, .68, 3, 7.5);
+      }
+    }
+  }
+  splash.step(dt); world.step(tm, W, eyeW.x, eyeW.z, !!under);
   { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = edges.mesh.visible=spray.mesh.visible = !under; } // nothing beyond the foam can be seen, so do not draw it
   // --- sound
-  const w = W.list[hero], bz = clamp(eyeW.z, ...[w.zb - w.dir * w.H, w.zb - w.dir * 90].sort((a, b) => a - b)), bx = w.x + w.H * .8, pw = ss(.42, .75, W.phase(w, bz)) * w.fade; U.uUnder.value = under ? 1 : 0; snd.step({ h: eyeW.toArray(), f: fwdW.toArray(), b: [bx, 1, bz], power: pw, speed: st === 'ride' ? sp : Math.hypot(...S.v), barrel: S.barrel && mode === 'play', under: !!under, wet: st === 'ride' || st === 'prone' ? 1 : .15 }); const q = Math.hypot(bx - eyeW.x, bz - eyeW.z); if (w.lastP < .3 && pw > .3) { snd.hit(1.1, 160, 2.2, 'lowpass', .5, 45); } w.lastP = pw;
+  const w = W.list[hero], bz = clamp(eyeW.z, ...[w.zb - w.dir * w.H, w.zb - w.dir * 90].sort((a, b) => a - b)), bx = w.x + w.H * .8, pw = ss(.42, .75, W.phase(w, bz)) * w.fade; U.uUnder.value = under ? 1 : 0; snd.step({ h: eyeW.toArray(), f: fwdW.toArray(), b: [bx, 1, bz], power: pw, speed: st === 'ride' ? sp : Math.hypot(...S.v), barrel: S.barrel && mode === 'play', under: !!under, wet: st === 'ride' || st === 'prone' ? 1 : .15, spray: st === 'ride' ? (S.sprayPower || 0) : 0 }); const q = Math.hypot(bx - eyeW.x, bz - eyeW.z); if (w.lastP < .3 && pw > .3) { snd.hit(1.1, 160, 2.2, 'lowpass', .5, 45); } w.lastP = pw;
   // --- comfort, fade, panel
   vig += ((cfg.comfort && xr && mode === 'wipe' ? .85 * wipe.power : cfg.comfort && xr && st === 'ride' ? clamp(Math.abs(yaw - (vig.y || yaw)) * 0 + (R.lastYaw !== undefined ? Math.abs(yaw - R.lastYaw) / dt * .9 : 0) + Math.max(0, -S.v[1] - 3) * .12, 0, .85) : 0) - vig) * Math.min(1, dt * 5); R.lastYaw = yaw; veilU.f.value = fade.v; veilU.v.value = vig; panel.step(dt, headL, headQ, xr);
 }
 function push() { // hand the wave field to the GPU
   U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / w.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, 0, 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); edges.mat.uniforms.uHero.value = spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
 }
-function coach() { const w = W.list.filter(w => w.x < S.pos[0]).sort((a, b) => b.x - a.x)[0]; if (!w || msg) return; const ta = (S.pos[0] - w.x - w.H * .5) / W.c; if (ta < 15 && ta > 8 && !flow.told['s' + w.id]) { flow.told['s' + w.id] = 1; say('Set on the horizon', 'Get ready', 2.5); } if (ta < 6 && ta > 1.5 && S.state === 'sit' && !flow.told['p' + w.id]) { flow.told['p' + w.id] = 1; say('Go! Paddle!', isXR() ? 'Lean down over the board and stroke' : K('Hold W', 'Hold Paddle'), 2.5); buzz(.5, 150); } }
+function coach() {
+  const w = W.list.filter(w => w.x < S.pos[0]).sort((a, b) => b.x - a.x)[0];
+  if (!w || msg) return;
+  const ta = (S.pos[0] - w.x - w.H * .5) / W.c, facingShore = S.h[0] > .42, vr = isXR();
+  if (ta < 16 && ta > 9 && !flow.told['s' + w.id]) {
+    flow.told['s' + w.id] = 1;
+    say('Set on the horizon', facingShore ? 'Get ready to paddle in' : (vr ? 'Paddle out to meet it, or sweep opposite hands to spin around' : K('Hold W to paddle toward it, or A / D to spin around', 'Paddle out or slide to spin')), 3.2);
+  }
+  if (ta < 8.5 && ta > 3.2 && !facingShore && !flow.told['t' + w.id]) {
+    flow.told['t' + w.id] = 1;
+    say('Turn for the wave!', vr ? 'Pull one hand back and push the other forward to spin around' : K('Hold A or D to spin the board around toward shore', 'Slide left or right to spin around'), 2.8);
+    buzz(.35, 110);
+  }
+  if (ta < 6 && ta > 1.5 && facingShore && S.state === 'sit' && !flow.told['p' + w.id]) {
+    flow.told['p' + w.id] = 1;
+    say('Go! Paddle!', vr ? 'Lean down over the board and stroke' : K('Hold W', 'Hold Paddle'), 2.5);
+    buzz(.5, 150);
+  }
+}
 // ---------- XR session ----------
 let session = null; async function enterVR() {
   try { snd.start(); session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'layers'] }); } catch (e) { $('#note').textContent = 'The headset refused the session: ' + e.message; return; }

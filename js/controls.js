@@ -70,6 +70,7 @@ export class ScreenInput {
     const tuck=k.KeyS||k.ArrowDown||button(1)>.5;
     input.paddle=drive?drive*.88:Math.max(0,input.paddle-dt*1.4);
     input.turn=-turn;
+    input.sit=s.state==='prone'&&!s.caught&&tuck;
     input.lean=damp(input.lean,turn,7,dt);
     input.crouch=damp(input.crouch,tuck?1:s.barrel?.58:.14,8,dt);
     input.trim=damp(input.trim,(drive-brake)*(fine?.42:1),6,dt);
