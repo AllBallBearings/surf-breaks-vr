@@ -13,7 +13,7 @@ const DETAIL = `{vec3 rn=abs(normalize(vRN));rn=pow(rn,vec3(6.));rn/=rn.x+rn.y+r
     vec4 po=texture2D(tPore,q*14.),be=texture2D(tBead,q*12.+.31);vec2 g=(po.xy*2.-1.)*.50*(1.-be.b*uWet)+(be.xy*2.-1.)*.80*uWet*step(.02,be.b);
     float l=max(length(f[0]),1e-5),m=max(length(f[1]),1e-5);acc+=(f[0]/l*g.x+f[1]/m*g.y)*wt;bd+=be.b*wt;pc+=po.b*wt;}
   normal=normalize(N1+acc);gBead=bd;gPore=pc;}`;
-const POSES = { paddle: { c: [.16, .24, .18], th: .28, sp: -.75 }, ride: { c: [.24, .40, .26], th: .18, sp: .12 }, fist: { c: [1.15, 1.45, .9], th: .75, sp: -.2 } };
+const POSES = { paddle: { c: [.12, .18, .13], th: .10 }, ride: { c: [.11, .17, .13], th: .06 }, fist: { c: [1.15, 1.45, .9], th: .75 } };
 export class Body {
   constructor() { this.group = new THREE.Group(); this.bias = { value: 0 }; this.near = { value: .17 }; this.wet = { value: 1 }; this.sway = {}; this.el = {}; this.hp = { left: 0, right: 0 }; }
   async load(tex) {
@@ -53,7 +53,7 @@ export class Body {
   }
   arm(s, pc, qc, hand, pole, dt) {
     const r = this.R[s], c0 = this.B['clavicle.' + s].h, s0 = this.B['shoulder01.' + s].h, cw = pc(c0), rest = pc(r.sh), want = hand.p.clone().sub(cw), dir0 = rest.clone().sub(cw), lift = Q().setFromUnitVectors(dir0.clone().normalize(), want.normalize()), a = 2 * Math.acos(cl(Math.abs(lift.w), 0, 1)), qcl = Q().slerp(lift, a > .01 ? Math.min(.20, .42 / a) : 0).multiply(qc), sh = cw.clone().add(r.sh.clone().sub(c0).applyQuaternion(qcl)); this.set('clavicle.' + s, cw, qcl); this.set('shoulder01.' + s, cw.clone().add(s0.clone().sub(c0).applyQuaternion(qcl)), qcl);
-    let W = hand.p.clone(); const d = W.clone().sub(sh); let l = d.length(), la = r.la, lb = r.lb; const f = l / (la + lb) / .996; if (f > 1) { const g = Math.min(f, 1.16); la *= g; lb *= g; if (f > 1.16) { W = sh.clone().addScaledVector(d, 1.16 / f); l = (la + lb) * .996; } } l = Math.max(l, .12); d.normalize();
+    let W = hand.p.clone(); const d = W.clone().sub(sh); let l = d.length(), la = r.la, lb = r.lb; const f = l / (la + lb) / .996; if (f > 1) { const g = Math.min(f, 1.05); la *= g; lb *= g; if (f > 1.05) { W = sh.clone().addScaledVector(d, 1.05 / f); l = (la + lb) * .996; } } l = Math.max(l, .12); d.normalize();
     const E = this.el[s] ||= pole.clone(); E.lerp(pole, 1 - Math.exp(-dt * 9)); const p = E.clone().addScaledVector(d, -E.dot(d)); if (p.lengthSq() < .01) p.copy(pole).add(V(0, -.3, .2)).addScaledVector(d, -p.dot(d)); p.normalize();
     const qh = hand.q.clone().multiply(r.hq), x = (la * la - lb * lb + l * l) / (2 * l), h = Math.sqrt(Math.max(1e-5, la * la - x * x)); let el, q1, q2, tw; const ax0 = r.wr.clone().sub(r.el).normalize();
     for (let i = 0; i < 2; i++) { el = sh.clone().addScaledVector(d, x).addScaledVector(p, h); const n = p.clone().cross(d); q1 = aim(r.el.clone().sub(r.sh), r.n, el.clone().sub(sh), n); q2 = aim(r.wr.clone().sub(r.el), r.n, W.clone().sub(el), n); tw = twistOf(q2.clone().invert().multiply(qh), ax0); if (i) break; const ex = tw - cl(tw, -1.0, 1.0); p.applyAxisAngle(d, cl(ex, -1.1, 1.1) * .55); }
@@ -62,11 +62,14 @@ export class Body {
   }
   fingers(s, W, qh, hand) {
     const r = this.R[s], at = v => W.clone().add(v.clone().sub(r.wr).applyQuaternion(qh)), J = hand.j, g = hand.grip || [0, 0], P = POSES[hand.pose || 'ride'], F = POSES.fist;
-    for (let f = 1; f <= 5; f++) { let q = qh.clone(), pos = null, k0 = null; for (let k = 1; k <= 3; k++) { const b = this.B[`finger${f}-${k}.${s}`], d0 = b.t.clone().sub(b.h).normalize(); pos = k === 1 ? at(b.h) : pos.clone().add(b.h.clone().sub(k0).applyQuaternion(q));
+    const dir = n => { const b = this.B[`${n}.${s}`]; return b.t.clone().sub(b.h).normalize(); }, mid = dir('finger3-1'), idx = dir('finger2-1');
+    for (let f = 1; f <= 5; f++) { let q = qh.clone(), qf = q, pos = null, k0 = null; const root = dir(`finger${f}-1`), lead = f === 1 ? root.clone().lerp(idx, .72).normalize() : root.clone().lerp(mid, .7).normalize(); for (let k = 1; k <= 3; k++) { const b = this.B[`finger${f}-${k}.${s}`], d0 = b.t.clone().sub(b.h).normalize(); pos = k === 1 ? at(b.h) : pos.clone().add(b.h.clone().sub(k0).applyQuaternion(qf));
         const jn = ['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'][f - 1], js = f === 1 ? ['metacarpal', 'phalanx-proximal', 'phalanx-distal', 'tip'] : ['phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'], a = J?.[`${jn}-${js[k - 1]}`], c = J?.[`${jn}-${js[k]}`];
-        if (a && c) q = Q().setFromUnitVectors(d0.clone().applyQuaternion(q), c.p.clone().sub(a.p).normalize()).multiply(q);
-        else { const m = f === 1 ? Math.max(g[0], g[1]) * .8 : f === 2 ? g[0] : g[1], ang = f === 1 ? P.th + (F.th - P.th) * m : P.c[k - 1] * (hand.pose === 'paddle' ? 1 + .10 * (f - 3) : .55 + .22 * (f - 1)) * (1 + .11 * Math.sin((this.t || 0) * 1.9 + f * 1.4 + r.sg)) + (F.c[k - 1] - P.c[k - 1]) * m; const ax = f === 1 ? r.bk.clone().multiplyScalar(-r.sg).lerp(r.f0, .25).normalize() : d0.clone().cross(r.bk).negate().normalize(); q = q.clone().multiply(Q().setFromAxisAngle(ax, f === 1 ? ang * (k === 1 ? .45 : 1) * .7 : ang)); if (k === 1 && f > 1) q.multiply(Q().setFromAxisAngle(r.bk, (f - 3.4) * (P.sp * (1 - m) - .15 * m) * .13 * r.sg)); }
-        this.set(b.o.name, pos, q); k0 = b.h; } }
+        if (a && c) qf = q = Q().setFromUnitVectors(d0.clone().applyQuaternion(q), c.p.clone().sub(a.p).normalize()).multiply(q);
+        else { const m = f === 1 ? Math.max(g[0], g[1]) * .8 : f === 2 ? g[0] : g[1], ang = f === 1 ? P.th + (F.th - P.th) * m : P.c[k - 1] * (hand.pose === 'paddle' ? 1 + .10 * (f - 3) : .55 + .22 * (f - 1)) * (1 + .11 * Math.sin((this.t || 0) * 1.9 + f * 1.4 + r.sg)) + (F.c[k - 1] - P.c[k - 1]) * m; const ax = f === 1 ? r.bk.clone().multiplyScalar(-r.sg).lerp(r.f0, .25).normalize() : d0.clone().cross(r.bk).negate().normalize(); q = q.clone().multiply(Q().setFromAxisAngle(ax, f === 1 ? ang * (k === 1 ? .45 : 1) * .7 : ang)); if (k === 1 && f > 1) q.multiply(Q().setFromAxisAngle(r.bk, -(f - 3.4) * .15 * m * .13 * r.sg));
+          // the model rests with splayed, hooked fingers and a stuck-out thumb: draw them straight and together, less so in a fist
+          const want = k === 1 ? lead : lead.clone().lerp(d0, f === 1 ? .35 : .18).normalize(); qf = q.clone().multiply(Q().slerp(Q().setFromUnitVectors(d0, want), 1 - .8 * m)); }
+        this.set(b.o.name, pos, qf); k0 = b.h; } }
   }
   // o: state, X Y Z board axes, O deck centre, eye, look (quaternion), hands, goofy, crouch, stand (eye height when upright), dt, stroke, lean
   pose(o) {
@@ -99,7 +102,7 @@ export class Body {
     if (o.state === 'sit') return { p: o.O.clone().multiplyScalar(1 / this.group.scale.x).addScaledVector(X, .20).addScaledVector(zr, .19).addScaledVector(Y, .15), q: hq(X.clone().addScaledVector(zr, -.35).addScaledVector(Y, -.25), Y) };
     const front = (s === 'L') !== !!o.goofy, b = Math.sin(o.t * 1.7 + sg) * .022 + Math.sin(o.t * 4.3 + sg * 2) * .008, L = o.lean || 0, C = o.crouch || 0, tw = Z.clone().multiplyScalar(o.goofy ? -1 : 1);
     const W = this.sway[s] ||= { x: 0, v: 0 }, dt = Math.min(.05, o.dt || .016); W.v += (-55 * (W.x - L) - 9 * W.v) * dt; W.x += W.v * dt; const lag = cl(L - W.x, -.8, .8);
-    return front ? { p: sh.clone().addScaledVector(X, .30 - .04 * C).addScaledVector(tw, .20 + lag * .10).addScaledVector(UP, -.25 + b + .06 * C - L * .14 + lag * .16), q: hq(X.clone().addScaledVector(tw, .30).addScaledVector(UP, -.28 + .2 * lag), UP.clone().addScaledVector(X, .35).addScaledVector(tw, .25)) }
+    return front ? { p: sh.clone().addScaledVector(X, .43 - .05 * C).addScaledVector(tw, .19 + lag * .10).addScaledVector(UP, -.15 + b + .03 * C - L * .14 + lag * .16), q: hq(X.clone().addScaledVector(tw, .22).addScaledVector(UP, -.04 + .2 * lag), UP.clone().addScaledVector(X, .35).addScaledVector(tw, .25)) }
       : { p: sh.clone().addScaledVector(X, -.20).addScaledVector(tw, .30 - lag * .10).addScaledVector(UP, -.19 - b + .05 * C + L * .16 - lag * .18), q: hq(tw.clone().multiplyScalar(.6).addScaledVector(X, -.55).addScaledVector(UP, -.45), UP.clone().addScaledVector(tw, .5)) };
   }
 }

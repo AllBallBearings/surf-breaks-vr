@@ -97,6 +97,25 @@ def catmull(faces,sel):
                 if e in E: q.append((E[e],tmid(f[k][1],f[(k+1)%n][1])))
             out.append(q)
     V=np.array(Vl);WM=np.array(Wl);VT=np.array(Tl);return out
+# ---- a surfer's arms: the base mesh is slim, so build up muscle and a broader, thicker hand around the bones
+def bulk():
+    nn=V.copy();mv=np.zeros_like(V);wsum=lambda f:sum((WM[:,i] for i,n in enumerate(names) if f(n)),np.zeros(len(V)))
+    def seg(w,a,b,ts,ss_,flat=None,fs=1.0):
+        d=b-a;L=np.linalg.norm(d);t=np.clip((nn-a)@d/L**2,0,1);r=nn-a-t[:,None]*d;s=np.interp(t,ts,ss_)
+        g=r*(s-1)[:,None]
+        if flat is not None: g+=((r@flat)*(fs-1))[:,None]*flat
+        mv[:]+=w[:,None]*g
+    for sd in('.L','.R'):
+        side=lambda n:n.endswith(sd)
+        seg(wsum(lambda n:side(n) and n.startswith('upperarm')),H('upperarm01'+sd),H('lowerarm01'+sd),[0,.2,.55,.85,1],[1.08,1.14,1.24,1.15,1.18])
+        seg(wsum(lambda n:side(n) and n.startswith('lowerarm')),H('lowerarm01'+sd),H('wrist'+sd),[0,.22,.45,.7,.88,1],[1.18,1.36,1.30,1.17,1.14,1.18])
+        a,b,c=H('wrist'+sd),H('finger3-1'+sd),H('finger2-1'+sd)-H('finger5-1'+sd);back=np.cross(c,b-a);back/=np.linalg.norm(back)
+        seg(wsum(lambda n:side(n) and n.startswith('wrist')),a,b,[0,.4,1],[1.12,1.10,1.07],back,1.12)
+        for f in range(1,6):
+            for k in range(1,4):
+                n=f'finger{f}-{k}{sd}';seg(wsum(lambda m:m==n),H(n),TL(n),[0,1],[[1.20,1.17,1.13][k-1]]*2)
+    V[:]+=mv
+bulk()
 nbase=len(V)
 skinF=catmull(skinF,[np.mean(arm[[i for i,_ in f]])>.45 for f in skinF])
 N=vnormals(V,[[i for i,_ in f] for f in skinF+headF]);print('arms subdivided, verts',len(V)-nbase)
@@ -179,7 +198,7 @@ def skin(size=2048):
         for f in range(1,6):
             for k in range(1,4):
                 h=H(f'finger{f}-{k}{s}');spot(h,.010,.55)
-                t,r,L=bone_t(P,f'finger{f}-{k}{s}');near=(r<.016)
+                t,r,L=bone_t(P,f'finger{f}-{k}{s}');near=(r<.019)
                 if k>1 or f==1: # joint creases
                     for dt in(-.0022,0,.0026): x=(t*L-dt)/.0007;H_-=np.where(near,.00042*np.exp(-x*x),0)
     # palms and soles
@@ -205,8 +224,8 @@ def skin(size=2048):
         for f in range(1,6):
             n=f'finger{f}-3{s}';a,b=H(n),TL(n);d=b-a;L=np.linalg.norm(d);d/=L;t=(P-a)@d/L;dors=-(np.cross(H('finger3-1'+s)-H('wrist'+s),H('finger2-1'+s)-H('finger5-1'+s))*(1 if s=='.L' else -1));dors/=np.linalg.norm(dors)
             if f==1: dors=dors*.35+np.array([0,0,1.0])*.8;dors/=np.linalg.norm(dors)
-            dors=dors-d*(dors@d);dors/=np.linalg.norm(dors);sd=np.cross(d,dors);rel=P-(a+b)/2;x=np.abs(rel@sd)/(.0062 if f>1 else .0078);y=(t-.72)/.30;rr=np.linalg.norm(P-a-((P-a)@d)[...,None]*d,axis=-1)
-            m=((np.abs(x)**3+np.abs(y)**4)<1)&(Q@dors>.35)&(rr<.02);nail=np.maximum(nail,m.astype(float));spot(a+d*L*.55-dors*.004,.008,.25)
+            dors=dors-d*(dors@d);dors/=np.linalg.norm(dors);sd=np.cross(d,dors);rel=P-(a+b)/2;x=np.abs(rel@sd)/(.0071 if f>1 else .0090);y=(t-.72)/.30;rr=np.linalg.norm(P-a-((P-a)@d)[...,None]*d,axis=-1)
+            m=((np.abs(x)**3+np.abs(y)**4)<1)&(Q@dors>.35)&(rr<.024);nail=np.maximum(nail,m.astype(float));spot(a+d*L*.55-dors*.004,.008,.25)
     for s in('.L','.R'): # toenails: tips of the feet, facing up
         a,b=H('foot'+s),TL('foot'+s);zt=P[...,2];tip=(foot>.5)&(Q[...,1]>.55)&(zt>V[:13380,2][WM[:13380,ix['foot'+s]]>.8].max()-.034);cell=n3(P,900,0);nail=np.maximum(nail,(tip&(zt>V[:13380,2][WM[:13380,ix['foot'+s]]>.8].max()-.020)&((P[...,0]>0)==(s=='.L'))).astype(float)*.55)
     nail=G(nail,.8)

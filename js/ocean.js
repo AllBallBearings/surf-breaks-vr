@@ -53,10 +53,10 @@ void main(){
   vec2 ux=dFdx(uv),uy=dFdy(uv);
   vec2 q1=uv/11.+uT*vec2(.014,.008),q2=uv.yx*vec2(1.,-1.)/3.1+uT*vec2(-.05,.036);
   vec3 s1=rip(q1,uT,ux/11.,uy/11.),s2=rip1(q2,uT*1.13+1.7,ux.yx/3.1,uy.yx/3.1);
-  vec2 sl=s1.xy*.50+vec2(s2.y,-s2.x)*.34;
+  vec2 sl=s1.xy*.40+vec2(s2.y,-s2.x)*.20;
   float hgt=s1.z*.5+s2.z*.5,flow=max(wall,ss(-.62,-.30,xi)*ss(.45,.55,p)*ss(.90,.76,p)*vB.w);
   if(flow>.01){vec2 k1=vec2(.34,1.)/3.3,k2=vec2(.50,1.)/1.15;vec3 f1=rip(uv*k1+vec2(uT*.42,0.),uT,ux*k1,uy*k1),f2=rip1(uv*k2+vec2(uT*1.3,.37),uT*1.4,ux*k2,uy*k2); hgt=mix(hgt,f1.z*.7+f2.z*.45,flow);
-    vec2 rib=texture2D(tN,uv*vec2(.022,.15)).xy-.5; sl=mix(sl,f1.xy*vec2(.24,.52)+f2.xy*vec2(.14,.26)+vec2(rib.x*.05,rib.y*.12),flow);}
+    vec2 rib=texture2D(tN,uv*vec2(.022,.15)).xy-.5; sl=mix(sl,f1.xy*vec2(.16,.62)+f2.xy*vec2(.08,.24)+vec2(rib.x*.04,rib.y*.20),flow);}
   float far=1./(1.+D*.004); sl*=far;
   vec3 n1=vec3(clamp(s1.xy*.8+.5,0.,1.),sat(s1.z*.2+.5+s2.z*.07));
   vec3 N=normalize(N0-T*sl.x-B*sl.y);
@@ -96,10 +96,10 @@ void main(){
     // ---- light that goes into the water ----
     vec3 Rr=refract(-V,normalize(mix(N0,N,mix(.42,.2,ss(4.,30.,D)))),.7519); float ty=max(-Rr.y,.0),t=min(d0/max(ty,.02),45.); float deep=ss(4.,18.,dB);
     vec3 ext=vec3(.42,.100,.064)/uTint; vec3 light=uSunCol*(.25+.75*sunUp)*.62+amb*.8;
-    vec3 wb=mix(vec3(.008,.092,.118),vec3(.003,.024,.058),deep)*uTint; wb=mix(wb,vec3(.004,.050,.074)*uTint,ss(.15,.5,vB.w*ss(.1,.4,p))*(1.-deep)*.8);
+    vec3 wb=mix(vec3(.010,.055,.078),vec3(.004,.020,.040),deep)*uTint; wb=mix(wb,vec3(.003,.038,.064)*uTint,ss(.15,.5,vB.w*ss(.1,.4,p))*(1.-deep)*.8);
     wb=mix(wb,vec3(.055,.265,.275)*uTint,max(sat(cov*1.1)*(1.-.6*wall)*.62,milk*.80)); // milky, bubble-filled water around foam
     vec3 refr=wb*light*(1.-exp(-t*vec3(.30,.24,.22)))*mix(.45,1.,ao);
-    float rf=ss(55.,6.,D)*.86*(1.-.8*ss(.12,.55,vB.w*max(0.,vP.y)*.22)*ss(.1,.3,p))*(1.-.75*ss(.1,.7,cov))*(1.-.85*ss(.08,.7,F.g)); if(dB<13.&&rf>.01&&ty>.03){
+    float rf=ss(30.,4.,D)*.80*ss(.20,.85,ty)*ss(.10,.75,nv)*(1.-.8*ss(.12,.55,vB.w*max(0.,vP.y)*.22)*ss(.1,.3,p))*(1.-.75*ss(.1,.7,cov))*(1.-.85*ss(.08,.7,F.g)); if(dB<13.&&rf>.01&&ty>.03){
       float lod=.2+log2(max(1.,.15*(D+t)/max(nv,.10))); vec2 h=vP.xz+Rr.xz*t; float hh=textureLod(tReef,h/13.,lod+2.5).a*1.2; t=max(t-hh*.8/max(ty,.02),.05); h=vP.xz+Rr.xz*t;
       vec4 r=textureLod(tReef,h/13.,lod); r.rgb*=.66; float big=textureLod(tReef,h/171.,3.).a; vec3 rc=mix(r.rgb,vec3(.50,.44,.32)*(.8+.4*textureLod(tN,h/2.,lod).z),ss(150.,260.,h.x)*.75); rc*=.80+.5*big;
       vec2 cu=h/4.6; float cz=min(textureLod(tCau,cu+uT*vec2(.028,.018),max(lod-1.,0.)).r,textureLod(tCau,cu*.83-uT*vec2(.022,-.026),max(lod-1.,0.)).g); cz=cz*cz*5.;
@@ -109,8 +109,8 @@ void main(){
     if(cov>.04&&cov<.9&&D<60.){float s=texture2D(tLace,((g1>.5?ua:ub)+uSunDir.xz*.22)/10.5).r*.6+lb.g*.4;refr*=1.-.50*ss(0.,.16,s-(1.-cov*1.16))*(1.-foam);} // foam throws its shadow into the water
     refr*=mix(shade,1.,.25);
     // sun glowing through the thin lip and crest
-    float ph=.32+1.5*pow(sat(dot(-V,uSunDir)*.6+.4),3.); vec3 sss=mix(uSunCol,vec3(dot(uSunCol,vec3(.333))),.7)*vec3(.13,.58,.58)*uTint*exp(-vA.w*(1.+clamp(-hgt*.22,-.18,.30))*vec3(1.55,.44,.37))*ph*vB.w*ss(.22,.45,p)*(1.+clamp(hgt*.16,-.14,.22)); refr+=sss*.30*(.34+.55*stk+1.1*(s2.x*.30+.18)+.5*(n1.x-.5));
-    refr+=uSunCol*vec3(.02,.16,.15)*uTint*vB.w*ss(.25,.5,p)*ss(.2,-.25,xi-.25)*exp(-vA.w*.18)*.35;
+    float ph=.32+1.5*pow(sat(dot(-V,uSunDir)*.6+.4),3.); vec3 sss=mix(uSunCol,vec3(dot(uSunCol,vec3(.333))),.7)*vec3(.14,.44,.50)*uTint*exp(-vA.w*(1.+clamp(-hgt*.22,-.18,.30))*vec3(1.55,.44,.37))*ph*vB.w*ss(.22,.45,p)*(1.+clamp(hgt*.16,-.14,.22)); refr+=sss*.30*(.34+.55*stk+1.1*(s2.x*.30+.18)+.5*(n1.x-.5));
+    refr+=uSunCol*vec3(.02,.16,.15)*uTint*vB.w*ss(.25,.5,p)*ss(.2,-.25,xi-.25)*exp(-vA.w*.18)*.62;
     // ---- reflection ----
     vec3 R=reflect(-V,normalize(mix(N0,N,mix(.66,.55,wall)))); float open=ss(.35,.95,R.z*vC.y),vis=mix(max(ao,open*.8),1.,ss(.5,.95,ao)); float up=ss(-.40,.12,R.y); R.y=sqrt(R.y*R.y+.014); R=normalize(R);
     vec3 sky=skyLod(R,clamp(4.2+D*.03,4.2,6.)); vec3 wat=wb*light*1.3+sss*.5; vec3 refl=mix(wat,sky,up*vis);
