@@ -80,8 +80,8 @@ export class Rider {
     for(const [i,sg] of [[0,-1],[1,1]]){
       const front=i===0;
       this.contacts.value[i].set(...(feet?
-        [front?.31:-.53,0,front?.84*swap:.05*swap,1]:
-        [.25,sg*.115,Math.PI*.5,o.state==='sit'?.8:0]));
+        [front?.26:-.50,0,front?.78*swap:.08*swap,1]:
+        [.22,sg*.135,Math.PI*.5,o.state==='sit'?.8:0]));
     }
     const s = o.goofy ? 'L' : 'R', B = this.body.B, S = this.body.group.scale.x, k = B['lowerleg02.' + s].o, f = B['foot.' + s].o; const a = f.position.clone().multiplyScalar(S), d = k.position.clone().multiplyScalar(S).sub(a).normalize(); this.cuff.position.copy(a).addScaledVector(d, .055 * S); this.cuff.quaternion.setFromUnitVectors(V(0, 1, 0), d); this.cuff.scale.setScalar(S * .98);
     const p0 = this.cuff.position.clone().addScaledVector(o.X, -.045), p3 = o.O.clone().addScaledVector(o.X, -.88 * this.len).addScaledVector(o.Y, .068-o.O.dot(o.Y)), [ng, nk] = this.cordN, P = this.cord.geometry.attributes.position, N = this.cord.geometry.attributes.normal; const p1 = p0.clone().addScaledVector(o.X, -.22).addScaledVector(o.Z, swap*.20).addScaledVector(o.Y, -.08), p2 = p3.clone().addScaledVector(o.Z, swap*.26).addScaledVector(o.Y, -.01).addScaledVector(o.X, .10); const cv = new THREE.CubicBezierCurve3(p0, p1, p2, p3); for (let i = 0; i <= ng; i++) { const c = cv.getPoint(i / ng), t = cv.getTangent(i / ng), a = t.clone().cross(V(0, 1, .01)).normalize(), b = a.clone().cross(t); for (let j = 0; j < nk; j++) { const q = j / nk * 6.2832, n = a.clone().multiplyScalar(Math.cos(q)).addScaledVector(b, Math.sin(q)); P.setXYZ(i * nk + j, c.x + n.x * .0042, c.y + n.y * .0042, c.z + n.z * .0042); N.setXYZ(i * nk + j, n.x, n.y, n.z); } } P.needsUpdate = N.needsUpdate = true;

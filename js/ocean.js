@@ -7,8 +7,8 @@ export function waveTextures(buf) {
   const u = new Uint16Array(buf), mk = o => { const d = new Uint16Array(NC * NP * 2 * 4); for (let i = 0; i < NC * NP * 2; i++) for (let k = 0; k < 4; k++) d[i * 4 + k] = u[i * 12 + o + k]; const t = new THREE.DataTexture(d, NC, NP * 2, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
   return [mk(0), mk(4), mk(8)];
 }
-// Board footprint: the sea dips under the hull, darkens around it and foams along the rails, so water never cuts through the deck.
-const HULL = `uniform mat4 uBI; uniform vec4 uBD; // world to board; half length, half width, on, wash
+// Board footprint: the sea dips under the hull, darkens around it, ripples cleanly off the nose when paddling, and foams along the rails.
+const HULL = `uniform mat4 uBI; uniform vec4 uBD; uniform vec4 uPaddle; // uBD: half length, half width, on, wash; uPaddle: speed, phase, bowDip, spin
 float railAt(float x){
   float t=clamp(x/uBD.x,-1.,1.);
   return uBD.y*(t>0.?pow(max(0.,1.-pow(t,2.35)),.78):pow(1.-.93*pow(-t,3.4),.62)*(1.-.04*t));
@@ -39,12 +39,19 @@ void main(){
     P+=s.N*H*tip*(.009+.024*s.strain)*sin(z*7.6+uT*5.4+s.xi*71.);
     s.foam=max(s.foam,tip*(.88+1.24*m+.84*n));}
   float hl=ss(-.42,-.2,s.xi)*ss(.0,-.16,s.xi)*ss(.44,.5,s.p)*ss(.8,.6,s.p)*s.hs; if(hl>.01)P+=s.N*(textureLod(tWW,vec2(s.tex*.09,z/2.6),2.).b-.5)*.11*H*hl;
-  if(uBD.z>.5&&D<5.){vec3 b=hullPt(P);if(b.y<.6){float e=max(abs(b.x)-uBD.x,abs(b.z)-railAt(b.x)),m=ss(.17,-.03,e);
+  if(uBD.z>.5&&D<6.){vec3 b=hullPt(P);if(b.y<.6){float e=max(abs(b.x)-uBD.x,abs(b.z)-railAt(b.x)),m=ss(.17,-.03,e);
     vec3 up=vec3(uBI[0][1],uBI[1][1],uBI[2][1]);
-    float target=.008+.032*pow(abs(b.x/uBD.x),2.);
+    float along=b.x/uBD.x;
+    float target=.008+.032*pow(abs(along),2.)+.014*uPaddle.z*ss(.78,.98,along);
     P-=up*max(b.y-target,0.)*m;
     float crest=ss(-.055,.055,e)*ss(.20,.06,e)*ss(.18,.02,abs(b.y));
-    P+=up*crest*(.022+.034*uBD.w)*ss(.8,.16,b.x/uBD.x);}}
+    P+=up*crest*(.022+.034*uBD.w)*ss(.8,.16,along);
+    if(uPaddle.x>.02){
+      float dx=uBD.x*.92-b.x, sideGap=abs(b.z)-railAt(clamp(b.x,-uBD.x,uBD.x));
+      float vLine=sideGap-max(0.,dx)*.34;
+      float vEnv=ss(-.04,.06,sideGap)*exp(-max(0.,sideGap)*1.8)*exp(-max(0.,dx)*.8)*ss(-.25,.05,dx)*ss(.25,.02,abs(b.y));
+      P+=up*(.008+.006*uPaddle.z)*uPaddle.x*vEnv*sin(vLine*19.-uT*8.5);
+    }}}
   // Local transverse coordinates and distance down the tube to daylight, in wave heights.
   vFold=vec2(s.bend,s.strain);
   vTube=vec3((P.x-uW0[w].x-wobv(w,z))/H,P.y/H,-(z-uW0[w].y)*uW0[w].w/H-lag(w,z,uT));
@@ -96,8 +103,8 @@ void main(){
   sl/=1.+D*.0045;
   vec3 N=normalize(N0-T*sl.x-B*sl.y);
   float dB=bathy(vP.xz),d0=max(dB+vP.y,.15);
-  // contact with the board and shade of the surfer
-  float shade=1.,wash=0.; if(uBD.z>.5&&D<6.){vec3 b=hullPt(vP);if(abs(b.y)<.7){float alongHull=b.x/uBD.x;
+  // contact with the board, paddling bow V-ripples, and shade of the surfer
+  float shade=1.,wash=0.; if(uBD.z>.5&&D<7.){vec3 b=hullPt(vP);if(abs(b.y)<.7){float alongHull=b.x/uBD.x;
     float rail=railAt(b.x);
     float gap=max(abs(b.z)-rail,abs(b.x)-uBD.x);
     float contact=ss(.26,.04,abs(b.y)) * ss(.85,.3,alongHull);
@@ -107,6 +114,34 @@ void main(){
     float load=sat(.7+sign(b.z)*uRailSide*1.3);
     wash=contact*ss(-1.68,-.68,alongHull)*lace*(.24+1.6*uBD.w)*load;
     N=normalize(N+contact*lace*B*sign(b.z)*.30);
+    // Subtle bow V-ripples and nose meniscus when paddling or spinning in the lineup
+    if(uPaddle.x>.02||uPaddle.w>.05){
+      vec3 bFwd=normalize(vec3(uBI[0][0],uBI[1][0],uBI[2][0]));
+      vec3 bSide=normalize(vec3(uBI[0][2],uBI[1][2],uBI[2][2]));
+      float bowX=uBD.x*.90, dx=bowX-b.x;
+      float sideGap=abs(b.z)-railAt(clamp(b.x,-uBD.x,uBD.x));
+      float hFade=ss(.34,.04,abs(b.y));
+      if(uPaddle.x>.02&&dx>-.48&&dx<3.2&&abs(b.z)<2.4){
+        float vLine=sideGap-max(0.,dx)*.34;
+        float vEnv=ss(-.05,.04,sideGap)*exp(-max(0.,sideGap)*1.45)*exp(-max(0.,dx)*.72)*ss(-.32,.04,dx)*hFade;
+        float vSlope=(cos(vLine*32.-uT*9.5)*.62+cos(vLine*58.-uT*14.0)*.38)*vEnv*uPaddle.x*(.28+.16*uPaddle.z);
+        // Subtle push ripple right in front of the nose as it cuts/bobs through the surface
+        float rBow=length(vec2(dx*1.45,b.z));
+        float bowEnv=exp(-rBow*4.4)*ss(.10,-.04,dx)*hFade*uPaddle.x*(.24+.26*uPaddle.z);
+        float bowSlope=cos(rBow*40.-uT*10.5)*bowEnv;
+        N=normalize(N-(bSide*sign(b.z)-bFwd*.34)*vSlope-bFwd*bowSlope);
+        // Delicate frothy meniscus right where the nose rails kiss the water
+        float bowKiss=ss(.085,.006,abs(sideGap-.012))*ss(.28,.96,alongHull)*ss(1.06,.95,alongHull)*hFade*uPaddle.x*(.22+.32*uPaddle.z);
+        wash=max(wash,bowKiss*(.55+.45*n2.z));
+      }
+      if(uPaddle.w>.05&&length(b.xz)<2.2){
+        float sr=length(b.xz*vec2(.7,1.25));
+        float sEnv=ss(.18,.38,sr)*exp(-sr*1.55)*hFade*uPaddle.w;
+        float sSlope=cos(sr*28.-uT*8.5)*sEnv*.16;
+        vec2 sd=normalize(b.xz+1e-4);
+        N=normalize(N-(bFwd*sd.x+bSide*sd.y)*sSlope);
+      }
+    }
   }
     vec3 c=vec3(uBI[0][1],uBI[1][1],uBI[2][1]); vec3 S=(uBI*vec4(uSunDir,0.)).xyz; float t=clamp(dot(-b.xz,S.xz)/max(dot(S.xz,S.xz),.02),0.,4.);vec3 q=b+S*t; shade*=1.-.55*ss(.42,.10,length(q.xz*vec2(.8,1.)))*step(q.y,1.6)*step(.0,t);}
   // ---- foam coverage: how much of the surface is aerated here ----

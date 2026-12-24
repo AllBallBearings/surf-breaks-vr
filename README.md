@@ -21,8 +21,9 @@ For local desktop testing, run `python3 -m http.server 3000` here and open http:
 | Action | Headset | Keyboard and mouse |
 |---|---|---|
 | Paddle | Pull both hands past your hips or push a stick forward | Hold W |
+| Spin board in lineup | Pull one hand back while pushing the other forward, or stick left/right | Hold A / D (S sits back up) |
 | Stand when you feel the buzz | A / X or rise | Space |
-| Carve | Weight shift, arm tilt or stick left/right | A / D |
+| Carve / throw tail | Weight shift, arm tilt or stick left/right | A / D |
 | Drive ahead of the lip | Lean or push the stick forward | W |
 | Tuck, then extend to pump | Crouch or squeeze and release a trigger | Hold and release S |
 | Stall to fall deeper into the tube | Weight back, stick back, grip or drag a hand on the wall | C |

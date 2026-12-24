@@ -200,15 +200,15 @@ export function simTextures(h, t) { // splash.bin, spray.bin
   const a = new THREE.Data3DTexture(new Uint8Array(h), 64, 48, SIM.N + 1); a.format = THREE.RedFormat; a.minFilter = a.magFilter = THREE.LinearFilter; a.wrapS = a.wrapR = THREE.ClampToEdgeWrapping; a.wrapT = THREE.RepeatWrapping; a.unpackAlignment = 1; a.needsUpdate = true;
   const b = new THREE.DataTexture(new Uint16Array(t), NS, SIM.N, THREE.RGBAFormat, THREE.HalfFloatType); b.minFilter = b.magFilter = THREE.NearestFilter; b.needsUpdate = true; return [a, b];
 }
-// Small pool for water thrown by the surfer: rails, hands, splashes, bubbles.
+// Pool for water thrown by the surfer: tail-whip rooster tails, rail spray, hands, paddle splashes, bubbles.
 export class Splash {
-  constructor(U, n = 170) {
-    this.n = n; this.i = 0; this.d = new Float32Array(n * 4); this.e = new Float32Array(n * 4); this.v = new Float32Array(n * 3); this.p = Array.from({ length: n }, () => ({ life: 0, max: 1, s0: 0, s1: 0, a: 0, g: 0 }));
+  constructor(U, n = 440) {
+    this.n = n; this.i = 0; this.d = new Float32Array(n * 4); this.e = new Float32Array(n * 4); this.v = new Float32Array(n * 3); this.p = Array.from({ length: n }, () => ({ life: 0, max: 1, s0: 0, s1: 0, a: 0, g: 0, dr: 0 }));
     const A = this.A = new THREE.InstancedBufferAttribute(this.d, 4), B = this.B = new THREE.InstancedBufferAttribute(this.e, 4); A.setUsage(THREE.DynamicDrawUsage); B.setUsage(THREE.DynamicDrawUsage);
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: U, fragmentShader: FS, vertexShader: `${COMMON} attribute vec4 a,b; uniform vec3 uSunDir; ${BOOK} void main(){if(b.x<.004){gl_Position=vec4(2.,2.,2.,1.);vUv=vec4(0.);vK=vec4(0.);vS=vec4(0.);return;} vec2 q=position.xy;float ca=cos(b.y),sa=sin(b.y);vec2 r=vec2(q.x*ca-q.y*sa,q.x*sa+q.y*ca)*a.w;vec4 mv=viewMatrix*vec4(a.xyz,1.);mv.xy+=r;float al=b.x*ss(.10,.45,-mv.z);gl_Position=projectionMatrix*mv;frames(b.w,b.z,q,1.);vK.x=al;vK.z=1.;}` });
     this.mesh = new THREE.Mesh(quad(n, { a: A, b: B }), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7;
   }
   // book: 0 burst, 1 sheet, 2 mist, 3 droplets
-  emit(x, y, z, vx, vy, vz, s0, s1, life, a, book = 3, g = 9.8, rot = Math.random() * 6.3) { const i = this.i = (this.i + 1) % this.n, q = this.p[i]; q.life = q.max = life; q.s0 = s0; q.s1 = s1; q.a = a; q.g = g; this.d.set([x, y, z, s0], i * 4); this.v.set([vx, vy, vz], i * 3); this.e.set([a, rot, 0, book], i * 4); }
-  step(dt) { for (let i = 0; i < this.n; i++) { const q = this.p[i]; if (q.life <= 0) { this.e[i * 4] = 0; continue; } q.life -= dt; const k = 1 - q.life / q.max; this.v[i * 3 + 1] -= q.g * dt; for (let c = 0; c < 3; c++) this.d[i * 4 + c] += this.v[i * 3 + c] * dt; this.d[i * 4 + 3] = q.s0 + (q.s1 - q.s0) * k; this.e[i * 4] = q.a * (1 - k * k); this.e[i * 4 + 2] = Math.min(1, .12 + k * .85); } this.A.needsUpdate = this.B.needsUpdate = true; }
+  emit(x, y, z, vx, vy, vz, s0, s1, life, a, book = 3, g = 9.8, rot = Math.random() * 6.3, dr = 0) { const i = this.i = (this.i + 1) % this.n, q = this.p[i]; q.life = q.max = life; q.s0 = s0; q.s1 = s1; q.a = a; q.g = g; q.dr = dr; this.d.set([x, y, z, s0], i * 4); this.v.set([vx, vy, vz], i * 3); this.e.set([a, rot, 0, book], i * 4); }
+  step(dt) { for (let i = 0; i < this.n; i++) { const q = this.p[i]; if (q.life <= 0) { this.e[i * 4] = 0; continue; } q.life -= dt; const k = 1 - q.life / q.max; if (q.dr > 0) { const f = Math.exp(-q.dr * dt); this.v[i * 3] *= f; this.v[i * 3 + 1] *= f; this.v[i * 3 + 2] *= f; } this.v[i * 3 + 1] -= q.g * dt; for (let c = 0; c < 3; c++) this.d[i * 4 + c] += this.v[i * 3 + c] * dt; this.d[i * 4 + 3] = q.s0 + (q.s1 - q.s0) * k; this.e[i * 4] = q.a * (1 - k * k); this.e[i * 4 + 2] = Math.min(1, .12 + k * .85); } this.A.needsUpdate = this.B.needsUpdate = true; }
 }
