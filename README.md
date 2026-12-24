@@ -1,46 +1,51 @@
 # Surf Breaks VR
 
-First-person big-wave surfing for Meta Quest, in the browser. WebXR and three.js, with no build step.
+First-person big-wave surfing in WebXR and three.js, with no build step. Ride Teahupo'o, Pipeline, Waimea Bay or Sunset Beach. The environments are artistic interpretations of the breaks.
 
-## Put it on GitHub Pages
+## First session
 
-1. Create a repository and upload everything in this folder to its root. Keep the `assets`, `js` and `vendor` folders, and `.nojekyll`.
-2. Go to Settings > Pages, choose "Deploy from a branch", then `main` and `/ (root)`.
-3. Open the `https://<you>.github.io/<repo>/` address in the Quest Browser and press **Surf in VR**.
+For a tour, choose **Teahupo'o**, **Heavy**, **Golden hour**, **Scattered** and **Offshore**. Press **Watch ride** to follow an automatic run. Drag to look inside the tube or check the board. Press Esc or **Back to menu** when you're ready.
 
-WebXR needs https, which Pages provides. To run it locally: `npx http-server`, then open `http://localhost:8080`.
+For your own ride, select **Assisted** takeoff, **Guided** assistance and **Play on screen** or **Surf in VR**. Assisted takeoff paddles into the first wave and stands you up. You take over the line, turns and speed. Manual takeoff starts in the lineup facing out to sea.
 
-## How to surf
+Use the arrows by the break name to change locations. **Session** controls the swell, lighting, wind, boats and takeoff. **Surfer** sets direction, steering, assistance, stance, comfort, headset resolution, wipeouts and skin tone. The browser stores your choices locally.
 
-| | Headset | Keyboard |
+## Running the game
+
+Host this folder as a static site. Include index.html, style.css, .nojekyll and the assets, js and vendor directories. With GitHub Pages, choose **Settings → Pages → Deploy from a branch** and select your intended release branch and its root folder. Open the HTTPS address in Meta Quest Browser. WebXR needs a secure context.
+
+For local desktop testing, run `python3 -m http.server 3000` here and open http://localhost:3000. Opening the HTML as a file will prevent module and asset loading.
+
+## Controls
+
+| Action | Headset | Keyboard and mouse |
 |---|---|---|
-| Paddle | Pull both arms back past your hips | Hold W |
-| Stand | Push up and rise fast, or A / X | Space |
-| Carve | Tilt your arms like wings, shift your weight, or a thumbstick | A, D |
-| Speed up, run ahead of the lip | Weight or stick forward | W |
-| Tuck | Crouch | S |
-| Pull back into the barrel | Weight or stick back, or drag a hand in the wall | C |
-| After a wipeout | Paddle for the surface, or A / X to skip | W, or Space to skip |
-| Menu / recentre | B or Y / click a stick | Esc leaves |
+| Paddle | Pull both hands past your hips or push a stick forward | Hold W |
+| Stand when you feel the buzz | A / X or rise | Space |
+| Carve | Weight shift, arm tilt or stick left/right | A / D |
+| Drive ahead of the lip | Lean or push the stick forward | W |
+| Tuck, then extend to pump | Crouch or squeeze and release a trigger | Hold and release S |
+| Stall to fall deeper into the tube | Weight back, stick back, grip or drag a hand on the wall | C |
+| Fine rail or trim input | Small stick movements | Hold Shift with a direction |
+| Look around | Turn your head | Drag, Q / E for side glances, R for behind |
+| Recenter | Click a stick | F or double-click |
+| Surface after a wipeout | Paddle, A / X to skip | Hold W, Space to skip |
+| Menu | B / Y pauses, point and select, Paddle out restarts | Esc leaves |
 
-Sit facing the horizon. When a set wave stands up, start paddling: the view blinks round to face the beach. When you feel the buzz, stand.
+**Stick only** steering ignores weight shifts, arm tilt and hand drag. It keeps head tracking and hand animation. For seated play, use it with Assisted takeoff. Clear space around you before swinging your arms. Use the softer wipeouts and comfort vignette while getting familiar with the ride. Full spin rotates your view during falls. Stop if you feel uncomfortable.
 
-Wipeouts in the headset are set to **Softer**: the water spins and your view sways. **Full spin**, in the menu, turns your whole view over with you. Sit down before you try it.
+On touch screens, slide the left pad to vary rail pressure. Use the right buttons for paddling, standing, driving, tucking and stalling. Drag the water to look around. With a standard desktop gamepad, use the left stick for carving and trim, right stick to look, right trigger to drive, left trigger to stall, bottom face button to stand and right face button to tuck.
 
-Clear a space about 2 m by 2 m. You will be swinging your arms and standing up quickly.
+## Tuning and tests
 
-## Tuning
-
-- `js/breaks.js`: every break is a few lines of data (size, direction, hollowness, reef depth). `SECTIONS` scripts when the wave barrels and when it opens up.
-- `js/sim.js`: wave field and board physics. `node tools/test-ride.mjs` rides every break, size and direction.
-- `tools/bake-wave.mjs`: the shape of the wave itself, as cross-sections.
-- Art bakes, in order: `tools/bake.c` (sky, islands), `bake-reef.c 0..3` (one sea floor per break), `bake-foam.c` (whitewater, foam, splashes), `bake.py` (packs them, paints the shore), `bake-board.py`, `bake-body.py <makehuman data>` (surfer).
-- `tools/bake-fluid.c`: 3D fluid simulation of the lip landing and turning into whitewater. `bake-fluid.py` packs its water surface and droplet paths for the game. `bake-boil.c` makes the churning foam surface.
-- `js/foam.js`: live foam solver on the GPU. `js/spray.js`: droplets. `js/wipeout.js`: falls, tumbling and hold-downs. `js/body.js`: full-body solver for the surfer.
-- URL options: `?spot=waimea&size=2&dir=left&assist=1`
-
-If the headset struggles, choose "Smoother" under Headset picture before entering VR. The game also lowers resolution and thins the spray by itself when frames run long.
+- `js/breaks.js` defines the size, reef depth, natural direction and section timing at each break.
+- `js/conditions.js` holds the directional spectra, wind presets and light settings. `js/sun.js` handles the environment map. `js/coast.js` builds the near beach.
+- `js/sim.js` and `js/glsl.js` share the surface coefficients. The cross-sections come from `tools/bake-wave.mjs`. `js/foam.js` evolves foam on the GPU and `js/spray.js` handles plume, spray and droplet motion. `js/body.js` and `js/rider.js` solve poses and deck contact.
+- `node tools/test-session.mjs` asserts 96 assisted drops and input behavior. `node tools/test-ride.mjs` reports the outcome of 72 longer rides with varied assistance and wave seeds. Wipeouts are possible. Use `node tools/test-ride.mjs -lean` for carving and stall diagnostics.
+- Example URL options include `?spot=teahupoo&size=1&dir=left&assist=0&start=drop&wind=offshore&time=gold&clouds=scattered&crowd=1&steer=stick`. Time accepts dawn, day or gold. Cloud cover accepts clear, scattered or squall. Wind accepts glass, offshore, trade or onshore.
+- The baked assets are included. To regenerate the extra skies run `sh tools/bake-skies.sh` with GCC, OpenMP and ImageMagick installed. The original bake sequence is bake.c, bake-reef.c (0–3), bake-foam.c, bake.py, bake-board.py and bake-body.py with MakeHuman data. bake-fluid.c and bake-fluid.py provide the impact simulation and bake-boil.c provides churning foam.
+- For slower headsets choose **Smoother** before entering VR. Resolution and spray density also adapt to missed frames. See [the visual assessment and hardware checklist](NOTES.md).
 
 ## Credits
 
-three.js (MIT). The surfer is built from the MakeHuman base mesh (CC0), with boardshorts, rig and painted skin made here. All other art is generated by the scripts in `tools`.
+three.js (MIT). MakeHuman base mesh (CC0) with a custom rig, shorts and painted skin. Barlow Condensed Bold Italic by the Barlow Project Authors (SIL Open Font License, included in assets). The game art is procedural.

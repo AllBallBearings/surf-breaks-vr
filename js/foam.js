@@ -26,7 +26,7 @@ export class Foam {
     this.mV = pass(`${NOISE}${CHURN} uniform vec4 uRail,uRailV,uHit; // rail: label x,z, wash, radius
       void main(){vec2 q=lab(),s=vQ+uShift;vec2 v=texture2D(tV,s).xy;v=texture2D(tV,s-v*uDt*uWin.w).xy;v*=exp(-uDt*.16)*(1.-.5*uDt*length(v)*.12);
       vec3 c=churn(q);if(c.x>.01){vec2 g=curlN(q/4.6+vec2(uT*.55,uT*.21))*2.3+curlN(q.yx/1.9+vec2(uT*.9,-uT*.7)).yx*vec2(1.,-1.)*1.25;v+=(g*(1.1+.12*uW0[nearW(q.x)].z)+vec2(1.1,0.)-v)*sat(c.x*uDt*3.6);}
-      v+=curlN(q/9.+uT*.05)*.045*uDt;
+      v+=(curlN(q/9.+uT*.05)*.045+uWind.xy*.013)*uDt;
       vec2 r=q-uRail.xy;float k=exp(-dot(r,r)/(uRail.w*uRail.w));v+=(uRailV.xy+r*uRailV.z)*k*sat(uRail.z*uDt*7.);
       r=q-uHit.xy;float l=length(r);v+=r/max(l,.2)*uHit.z*exp(-l*l/(uHit.w*uHit.w))*uDt*22.;
       float e=ss(0.,.04,vQ.x)*ss(1.,.96,vQ.x)*ss(0.,.04,vQ.y)*ss(1.,.96,vQ.y);gl_FragColor=vec4(clamp(v,-7.,7.)*e,0.,1.);}`, u);

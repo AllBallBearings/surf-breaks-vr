@@ -48,7 +48,7 @@ static float COV=.5,CB=750,CT=2100;
 static float dens(V p,int fine){float h=(p.y-CB)/(CT-CB);if(h<0||h>1)return 0;float c=fbm(p.x/5200+3.3f,p.z/5200+1.7f,256,3,500)*1.1f+.5f*fbm(p.x/19000,p.z/19000,64,2,700);c=ss(.62f-COV,1.1f-COV,c+.35f);if(c<=0)return 0;
  float prof=ss(0,.08,h)*(1-ss(.25f+.6f*c,.5f+.6f*c,h));float n=sv(p.x/2600,p.y/2600,p.z/2600);if(fine)n=n*.78f+.22f*sv(p.x/620+.3f,p.y/620,p.z/620);
  float d=n*1.25f-(1-c*prof*.86f);return d>0?cl(d*3.2f,0,1):0;}
-static void sky(const char*nm,float saz,float sel,float cov,float expo){int W=4096,Hh=1024;COV=cov;saz*=M_PI/180;sel*=M_PI/180;SUN=v(cosf(sel)*cosf(saz),sinf(sel),cosf(sel)*sinf(saz));V st=mul(sunT(),SUNI*.17f);V amb=mul(atm(norm(v(-.3,1,.2)),1e9),1.f);uint8_t*o=malloc(W*Hh*3);
+static void sky(const char*nm,float saz,float sel,float cov,float expo,int W){int Hh=W/4;COV=cov;saz*=M_PI/180;sel*=M_PI/180;SUN=v(cosf(sel)*cosf(saz),sinf(sel),cosf(sel)*sinf(saz));V st=mul(sunT(),SUNI*.17f);V amb=mul(atm(norm(v(-.3,1,.2)),1e9),1.f);uint8_t*o=malloc(W*Hh*3);
  V hz[256];
 #pragma omp parallel for schedule(dynamic,4)
  for(int j=0;j<Hh;j++)for(int i=0;i<W;i++){float el=90*powf((j+.5f)/Hh,1.3f)*M_PI/180,az=2*M_PI*(i+.5f)/W;V d=v(cosf(el)*cosf(az),sinf(el),cosf(el)*sinf(az));V c=atm(d,1e9);float mu=dot(d,SUN);
@@ -106,6 +106,11 @@ static void pano(const char*nm,float saz,float sel,V hor,V sun,V amb,int style,f
  char b[99];sprintf(b,"%s.raw",nm);save(b,o,W*Hh*4);}
 int main(int c,char**a){int only=c>1?atoi(a[1]):0;mkvol();
  // azimuth: 0 = toward shore (+x), 90 = +z (surfer's right), 180 = out to sea
- if(!only||only==1){sky("sky_tahiti",-98,36,.40,1.12);sky("sky_oahu",80,21,.38,1.25);}
+ if(c>1){
+  if(!strcmp(a[1],"gold")){sky("sky_gold",-104,7,.435,1.22,3072);return 0;}
+  if(!strcmp(a[1],"dawn")){sky("sky_dawn",67,3,.51,1.36,3072);return 0;}
+  if(!strcmp(a[1],"squall")){sky("sky_squall",-104,28,1.06,.83,3072);return 0;}
+ }
+ if(!only||only==1){sky("sky_tahiti",-98,36,.40,1.12,4096);sky("sky_oahu",80,21,.38,1.25,4096);}
  if(!only||only==2){erode(24,0);pano("mtn_tahiti",-98,36,v(.55,.66,.80),v(2.4,2.2,1.9),v(.22,.36,.62),0,900);free(hf);
  erode(6,1);pano("mtn_oahu",80,21,v(.70,.76,.84),v(1.75,1.45,1.05),v(.36,.46,.60),1,900);}return 0;}
