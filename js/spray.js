@@ -1,7 +1,7 @@
-// Splashes: every sprite is a frame from a simulated burst of droplets, lit from the real sun direction.
-// Lip feathering, impact explosions, rolling whitewater, droplets and barrel spit are all placed on the GPU from the wave itself.
+// Spray. The lip's impact and the bore replay droplets from the baked fluid simulation; the veil off the crest, drops torn from the lip
+// and the spit are placed on the GPU from the wave itself. Every sprite is lit from the real sun direction.
 import * as THREE from 'three';
-import { COMMON, WAVE } from './glsl.js';
+import { COMMON, WAVE, SPLASH, SIM } from './glsl.js';
 const quad = (n, extra) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); for (const k in extra) g.setAttribute(k, extra[k]); g.instanceCount = n; return g; };
 // atlas: 8x8 cells. books 0 burst, 1 sheet, 2 mist, 3 droplets; 16 frames each. RGB = light from above, right, left. A = density
 const BOOK = `varying vec4 vUv; varying vec4 vK; varying vec4 vS;
@@ -15,12 +15,12 @@ void main(){vec4 t=mix(texture2D(tSplash,vUv.xy),texture2D(tSplash,vUv.zw),vK.y)
 #include <colorspace_fragment>
 }`;
 export class WaveSpray {
-  constructor(U, n = 270) {
+  constructor(U, n = 150) {
     const id = new Float32Array(n); for (let i = 0; i < n; i++) id[i] = (i * 0.6180339887) % 1; this.n = n; // shuffled, so thinning the count thins every kind equally
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, uHero: { value: 0 }, uAmt: { value: 1 } }, fragmentShader: FS, vertexShader: `${COMMON}${WAVE}
 attribute float id; uniform int uHero; uniform float uAmt; uniform vec3 uSunDir; ${BOOK}
 void main(){
-  int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*917.13+1.); int ty=id<.27?0:id<.49?1:id<.73?2:id<.90?3:4;
+  int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*917.13+1.); int ty=id<.40?0:id<.78?3:4;
   float life=ty==0?2.4:ty==1?1.55:ty==2?1.25:ty==3?1.15:1.5; float ph=uT/life+s0.x,cy=floor(ph),k=ph-cy,age=k*life; vec4 r=h4(id*413.7+cy*13.1),g=h4(id*735.3+cy*7.7+4.);
   float zeta=ty==0?mix(.60,-3.0,r.x):ty==1?mix(-.90,-3.3,pow(r.x,1.6)):ty==2?mix(-2.7,-14.,r.x*r.x*.6+r.x*.4):ty==3?mix(-.45,-2.6,r.x):0.;
   float zb=W.y-dir*vp*age,z=zb+dir*zeta*H,xb=W.x-c*age+wobv(w,z); float S=uW1[w].x,p=P0(zeta)*S*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z)),hs=hsv(w,z)*ss(.0,.2,uW2[w].x);
@@ -28,10 +28,6 @@ void main(){
   if(ty==0){ // offshore wind tearing a veil off the crest
     float on=ss(.35,.45,p)*ss(.86,.72,p),lx=mix(-.40,-.13,r.y); vec4 A=mix(textureLod(tA,tuv(lx,p,1.),0.),textureLod(tA,tuv(lx,p,0.),0.),hol);
     P=vec3(xb+(lx+hs*A.x)*H+c*.84*age-age*age*(2.6+2.2*g.x),H*hs*A.y+age*(1.0+2.4*g.y)*L*.35-1.3*age*age,z+(g.z-.5)*1.8*age); size=H*vec2(.12+.34*k,.09+.24*k)*(.7+.7*r.z); al=on*.50*(1.-k)*ss(0.,.07,k); book=r.w<.36?3.:2.; if(book>2.5){al*=1.8;size*=.9;} rot=(g.x-.5)*.6;}
-  else if(ty==1){ // the lip detonating on the water in front, thrown up in towers and sheets
-    float on=ss(.55,.60,p)*ss(.90,.76,p)*mix(.30,1.,hol); book=r.w<.55?0.:1.; size=vec2(H*hs*(book<.5?.62+.36*r.y:.80+.35*r.y)); size.y*=.80+.55*r.z; P=vec3(xb+H*hs*(1.10+.12*g.x)+c*1.015*age,-.06*H+.3,z); base=1.; al=on*.88*ss(0.,.03,k); shd=.55+.65*g.y;}
-  else if(ty==2){ // rolling whitewater throwing itself forward
-    float on=ss(.72,.82,p)*hs,lx=mix(-.2,1.35,r.y); vec4 A=textureLod(tA,tuv(lx,p,0.),0.); book=r.w<.42?1.:r.w<.72?0.:2.; size=vec2(H*(.26+.26*r.z)*(book>1.5?.9:1.)); size.y*=.75; P=vec3(xb+H*(lx+hs*A.x)+c*(.985+.05*g.x)*age,H*hs*A.y-.07*H,z+(g.z-.5)*2.*age); base=book>1.5?.3:1.; al=on*(book>1.5?.42:.90)*ss(0.,.06,k)*ss(1.,.8,k); shd=.6+.6*g.y;}
   else if(ty==3){ // heavy droplets flung off the lip and out of the impact
     float on=ss(.47,.56,p)*ss(.86,.72,p)*mix(.4,1.,hol),lp=step(.5,r.w); vec4 A=mix(textureLod(tA,tuv(-.12,p,1.),0.),textureLod(tA,tuv(-.12,p,0.),0.),hol); P=lp>.5?vec3(xb+H*(-.12+hs*A.x)+c*1.05*age,H*hs*A.y-3.*age*age+age*1.5,z):vec3(xb+H*1.15*hs+c*1.08*age,H*.16*hs+age*L*2.6*(.5+r.y)-4.6*age*age,z); size=H*vec2(.24+.40*k)*(.6+.6*r.z); al=on*1.6*ss(0.,.05,k)*(1.-k*.5); book=3.;}
   else { // spit: the barrel exhales
@@ -42,6 +38,40 @@ void main(){
 }` });
     this.mesh = new THREE.Mesh(quad(n, { id: new THREE.InstancedBufferAttribute(id, 1) }), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
   }
+}
+// Droplets from the fluid simulation. Each instance is one slot of flight paths in one stretch of the crest; the stretches stay put while the break runs past.
+const NS = 1536, FAR = 768, TA = 4, TB = 5, DUP = 2; // every path is flown by two droplets a moment apart
+const FS2 = FS.replace('min(a,.96)', 'min(a,.94)').replace('*.29*vK.z', '*.40*vK.z').replace('.36+.64*', '.58+.55*').replace('smoothstep(.10,.75,', 'smoothstep(.0,.45,');
+export class SimSpray {
+  constructor(U) {
+    const n = (NS * TA + FAR * TB) * DUP, id = new Float32Array(n * 2), ord = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(((i * 7919 + 104729) % 65537) / 65537 * (i + 1)); [ord[i], ord[j]] = [ord[j], ord[i]]; }
+    ord.forEach((q0, i) => { const M = NS * TA + FAR * TB, q = q0 % M, two = q0 >= M ? .5 : 0; const near = q < NS * TA; id[i * 2] = (near ? q % NS : (q - NS * TA) % FAR) + two; id[i * 2 + 1] = near ? Math.floor(q / NS) : 100 + Math.floor((q - NS * TA) / FAR); }); this.n = n;
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, uHero: { value: 0 }, uGrow: { value: 1 } }, fragmentShader: FS2.replace(/tSplash/g, 'tShred'), vertexShader: `${COMMON}${WAVE}${SPLASH}
+attribute vec2 id; uniform int uHero; uniform float uGrow; uniform highp sampler2D tTrk; uniform vec3 uSunDir; varying vec4 vUv,vK,vS;
+void main(){
+  gl_Position=vec4(2.,2.,2.,1.);vUv=vK=vS=vec4(0.); int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,Wz=1.5*H,s=W.y*dir,K=uW3[w].x; bool bore=id.y>99.;
+  // which stretch of crest, and how long since the lip came down there
+  float n0=floor((s-(bore?4.1:.85)*H)/Wz),n=n0-(bore?id.y-100.:id.y); vec4 r=h4(id.x*7.31+n*3.7+W.x*0.),g=h4(id.x*3.17+91.); float z0=(n+.75)*Wz*dir,l;
+  int sl=int(id.x); if(bore){l=loopL(w);}else{ // each droplet keeps its own clock from the moment the lip reached it
+    float zs=texelFetch(tTrk,ivec2(sl,20),0).z; l=(simAge(w,z0)-.45)*16.; vec4 q=texelFetch(tTrk,ivec2(sl,int(clamp(l,0.,63.))),0); l=(simAge(w,(n+q.z/1.5)*Wz*dir)-.45)*16.; if(l<0.||l>63.)return;}
+  if(fract(id.x)>.25)l=bore?64.+mod(l-64.+.9+r.w*1.2,60.):min(l+.9+r.w*1.2,63.);
+  float a=floor(l),f=l-a; float nx=bore?(a>122.5?64.:a+1.):min(a+1.,63.); vec4 A=texelFetch(tTrk,ivec2(sl,int(a)),0),B=texelFetch(tTrk,ivec2(sl,int(nx)),0); float aA=fract(A.w),aB=fract(B.w); if(aA+aB<.02||A.y<-5.&&B.y<-5.)return; if(A.y<-5.)A.xyz=B.xyz; if(B.y<-5.)B.xyz=A.xyz; vec3 dv=B.xyz-A.xyz; if(dot(dv,dv)>.12){if(f<.5)B=A;else A=B;dv=vec3(0.);}
+  vec3 q=mix(A.xyz,B.xyz,f); float al=mix(aA,aB,f)*(bore?1.-ss(.6,1.,(id.y-100.)/6.):1.),li=mix(floor(A.w),floor(B.w),f)/15.;
+  if(fract(id.x)>.25)q+=(vec3(g.z,g.w,r.z)-.5)*vec3(.07,.06,.09);
+  float z=(n+q.z/1.5)*Wz*dir,p=phs(w,z),hs=hsv(w,z),age=simAge(w,z); if(p<.50||hs<.08)return; al*=ss(.08,.4,hs)*(bore?ss(3.6,4.4,age):ss(4.4,3.7,age)); float amp=hs*mix(.55,1.,max(uW1[w].y,ss(.7,.85,p)));
+  vec3 P=vec3(W.x+wobv(w,z)+H*q.x,H*q.y*amp,z); vec3 v=vec3(dv.x,dv.y,dv.z*dir)*H*16.;
+  bool mist=g.x>.90; float big=pow(g.y,3.); float sz=H*(mist?.13+.14*g.z:.011+.036*big)*uGrow; al*=mist?.24:mix(1.,.85,big);
+  float dist=distance(P,cameraPosition),mn=dist*.0016; if(sz<mn){al*=sz/mn;sz=mn;} sz=min(sz,dist*(mist?.20:.045)); al*=ss(.35,1.4,dist); if(al<.01)return;
+  vec4 mv=viewMatrix*vec4(P,1.); vec2 vs=(viewMatrix*vec4(v,0.)).xy; float sp=length(vs),st=mist?0.:min(sp*.030/sz*.5,1.5); vec2 ax=sp>.05?vs/sp:vec2(0.,1.); float an=mist?0.:ss(.1,1.,st); vec2 e=position.xy; float ra=r.x*6.283; vec2 rr=vec2(cos(ra),sin(ra)); ax=normalize(mix(rr,ax,an)); vec2 o=ax*e.y*(1.+st)*sz+vec2(ax.y,-ax.x)*e.x*sz*(1.-.25*an); mv.xy+=o; mv.z+=min(sz*.4,-mv.z*.2);
+  gl_Position=projectionMatrix*mv; float c=floor(r.y*16.); vec2 uv=(vec2(mod(c,4.),3.-floor(c/4.))+clamp(e*.5+.5,.01,.99))*.25; vUv=vec4(uv,uv);
+  vec3 sl3=(viewMatrix*vec4(uSunDir,0.)).xyz; vec2 X=vec2(ax.y,-ax.x); float sy=dot(sl3.xy,ax),sx=dot(sl3.xy,X); vS=vec4(max(sy,0.)+.35*max(-sy,0.),max(sx,0.),max(-sx,0.),sl3.z); vK=vec4(al,0.,.55+.60*li,0.);
+}` });
+    this.mesh = new THREE.Mesh(quad(n, { id: new THREE.InstancedBufferAttribute(id, 2) }), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
+  }
+}
+export function simTextures(h, t) { // splash.bin, spray.bin
+  const a = new THREE.Data3DTexture(new Uint8Array(h), 64, 48, SIM.N + 1); a.format = THREE.RedFormat; a.minFilter = a.magFilter = THREE.LinearFilter; a.wrapS = a.wrapR = THREE.ClampToEdgeWrapping; a.wrapT = THREE.RepeatWrapping; a.unpackAlignment = 1; a.needsUpdate = true;
+  const b = new THREE.DataTexture(new Uint16Array(t), NS, SIM.N, THREE.RGBAFormat, THREE.HalfFloatType); b.minFilter = b.magFilter = THREE.NearestFilter; b.needsUpdate = true; return [a, b];
 }
 // Small pool for water thrown by the surfer: rails, hands, splashes, bubbles.
 export class Splash {
