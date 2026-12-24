@@ -28,7 +28,8 @@ export const P0 = q => q > 0 ? .45 * Math.exp(-q / 3) : .45 + .55 * (1 - Math.ex
 export const CHOP = [[.10, .055, .035, .75], [.07, -.03, .11, 1.05], [.045, .19, .12, 1.5], [.03, .16, -.27, 1.8]];
 
 export class Waves {
-  constructor(key, size, dirPref) {
+  constructor(key, size, dirPref, hollow = 1) {
+    this.hm = hollow;
     const b = this.b = BREAKS[key]; this.H = b.sizes[size]; this.t = 0;
     this.dir = dirPref === 'left' ? -1 : dirPref === 'right' ? 1 : b.dir; this.both = dirPref === 'natural' && b.both;
     this.c = Math.sqrt(G * 1.75 * this.H) * .98; this.zEnd = 150; this.list = []; this.spacing = Math.max(135, this.H * 13.5);
@@ -37,7 +38,7 @@ export class Waves {
   }
   make(x, i) {
     const b = this.b, H = this.H * (.92 + .16 * Math.random());
-    return { x, H, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .3, fade: 0, hollow: b.hollow, seed: Math.random() * 40, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.8, locked: false, id: i, zEnd: this.zEnd, spit: 99 };
+    return { x, H, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .3, fade: 0, hollow: Math.min(1, b.hollow * this.hm), seed: Math.random() * 40, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.8, locked: false, id: i, zEnd: this.zEnd, spit: 99 };
   }
   step(dt, sx, sz, ready) {
     this.t += dt; let minx = 0;

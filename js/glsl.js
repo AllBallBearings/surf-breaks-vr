@@ -7,10 +7,10 @@ float sat(float x){return clamp(x,0.,1.);} float ss(float a,float b,float x){x=s
 vec4 h4(float n){return fract(sin(vec4(n,n+17.3,n+41.7,n+73.1))*vec4(43758.5453,22578.1459,19642.3490,31758.7231));}
 `;
 export const SKY = `
-uniform sampler2D tSky; uniform vec3 uSunDir,uSunCol,uHor,uZen;
+uniform sampler2D tSky; uniform vec3 uSunDir,uSunCol,uHor,uZen,uSkyLo,uSkyHi;
 vec3 dec(vec3 c){return c*2.;} // sky and scenery are stored at half brightness for headroom
 vec2 skyUV(vec3 d){return vec2(atan(d.z,d.x)*.15915494,pow(asin(clamp(d.y,0.,1.))*.63661977,.76923));}
-vec3 skyLod(vec3 d,float l){return dec(textureLod(tSky,skyUV(d),l).rgb);}
+vec3 skyLod(vec3 d,float l){return dec(textureLod(tSky,skyUV(d),l).rgb)*mix(uSkyLo,uSkyHi,smoothstep(0.,.45,d.y));}
 `;
 export const WAVE = `
 uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}]; uniform float uT;

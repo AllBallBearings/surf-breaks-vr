@@ -13,7 +13,7 @@ vec3 hullPt(vec3 P){return (uBI*vec4(P,1.)).xyz;}`;
 const BOIL = `uniform highp sampler2DArray tBoil;
 `;
 const VS = `${COMMON}${WAVE}${SPLASH}${BATHY}${HULL}${BOIL}
-uniform vec4 uGX[${NX / 4}],uGZ[${NZ / 4}]; uniform sampler2D tWW;
+uniform vec4 uWind; uniform vec3 uSea; uniform vec4 uGX[${NX / 4}],uGZ[${NZ / 4}]; uniform sampler2D tWW;
 varying vec3 vP,vN,vT; varying vec4 vA,vB; varying vec4 vC;
 void main(){
   int i=int(position.x),j=int(position.y); float X=uGX[i>>2][i&3],z=uGZ[j>>2][j&3];
@@ -32,12 +32,13 @@ void main(){
   float tip=exp(-pow((s.xi+.13)/.10,2.))*ss(.45,.53,s.p)*ss(.72,.62,s.p)*s.hs*uW1[w].y;
   if(tip>.01){float n=textureLod(tWW,vec2(z/3.1+uT*.05,uT*.13),2.).b-.5,m=textureLod(tWW,vec2(z/.9,uT*.21),1.).b-.5;P+=vec3(.75,-.66,0.)*(n*.42+m*.16)*H*tip*.55;}
   float hl=ss(-.42,-.2,s.xi)*ss(.0,-.16,s.xi)*ss(.44,.5,s.p)*ss(.8,.6,s.p)*s.hs; if(hl>.01)P+=s.N*(textureLod(tWW,vec2(s.tex*.09,z/2.6),2.).b-.5)*.11*H*hl;
+  if(uSea.y>.001&&D<90.){vec2 q=vec2(X,z)-uWind.xy*uT*(1.+uWind.z);P.y+=(textureLod(tWW,q/9.,1.).b+textureLod(tWW,q.yx/4.3,1.).b*.5-.75)*uSea.y*ss(90.,30.,D);}
   if(uBD.z>.5&&D<5.){vec3 b=hullPt(P);if(b.y<.6){float e=max(abs(b.x)/(uBD.x+.16),abs(b.z)/(uBD.y+.20)),m=ss(1.35,.8,e);P-=vec3(uBI[0][1],uBI[1][1],uBI[2][1])*max(b.y+.052,0.)*m;}}
   vP=P;vN=s.N;vT=s.TX;vA=vec4(s.p,s.foam,s.ao,s.th);vB=vec4(s.tex,z,s.xi,s.hs);vC=vec4(tr,uW0[w].w,X,uW0[w].x*.8);
   gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
 }`;
 const FS = `${COMMON}${SKY}${BATHY}${HULL}${BOIL}
-uniform sampler2D tFo,tDi; uniform highp sampler2DArray tRip; uniform vec4 uFo; uniform float uT,uUnder,uMurk; uniform vec3 uTint; uniform sampler2D tN,tWW,tLace,tReef,tCau;
+uniform vec4 uWind; uniform vec3 uSea; uniform sampler2D tFo,tDi; uniform highp sampler2DArray tRip; uniform vec4 uFo; uniform float uT,uUnder,uMurk; uniform vec3 uTint; uniform sampler2D tN,tWW,tLace,tReef,tCau;
 varying vec3 vP,vN,vT; varying vec4 vA,vB; varying vec4 vC;
 // wind ripples from a real sea spectrum: slope in xy, height in z
 vec3 rip(vec2 q,float t,vec2 dx,vec2 dy){float l=mod(t*16.,64.),a=floor(l);vec3 v=mix(textureGrad(tRip,vec3(q,a),dx,dy).rgb,textureGrad(tRip,vec3(q,mod(a+1.,64.)),dx,dy).rgb,l-a)-.5;return v*vec3(1.6,1.6,5.26);}
@@ -51,13 +52,13 @@ void main(){
   float curt=ss(-.52,-.36,xi)*ss(.0,-.10,xi)*ss(.45,.55,p)*ss(.86,.74,p)*vB.w; // outside of the falling lip
   // ripples: wind sea on the flats; on the face the same sea is drawn out along the flow and carried up the wall
   vec2 ux=dFdx(uv),uy=dFdy(uv);
-  vec2 q1=uv/11.+uT*vec2(.014,.008),q2=uv.yx*vec2(1.,-1.)/3.1+uT*vec2(-.05,.036);
+  vec2 drift=uWind.xy*uT*uWind.z; vec2 q1=uv/11.+uT*vec2(.014,.008)-drift*.035,q2=uv.yx*vec2(1.,-1.)/3.1+uT*vec2(-.05,.036)-drift.yx*vec2(1.,-1.)*.10;
   vec3 s1=rip(q1,uT,ux/11.,uy/11.),s2=rip1(q2,uT*1.13+1.7,ux.yx/3.1,uy.yx/3.1);
   vec2 sl=s1.xy*.40+vec2(s2.y,-s2.x)*.20;
   float hgt=s1.z*.5+s2.z*.5,flow=max(wall,ss(-.62,-.30,xi)*ss(.45,.55,p)*ss(.90,.76,p)*vB.w);
   if(flow>.01){vec2 k1=vec2(.34,1.)/3.3,k2=vec2(.50,1.)/1.15;vec3 f1=rip(uv*k1+vec2(uT*.42,0.),uT,ux*k1,uy*k1),f2=rip1(uv*k2+vec2(uT*1.3,.37),uT*1.4,ux*k2,uy*k2); hgt=mix(hgt,f1.z*.7+f2.z*.45,flow);
     vec2 rib=texture2D(tN,uv*vec2(.022,.15)).xy-.5; sl=mix(sl,f1.xy*vec2(.16,.62)+f2.xy*vec2(.08,.24)+vec2(rib.x*.04,rib.y*.20),flow);}
-  float far=1./(1.+D*.004); sl*=far;
+  float far=1./(1.+D*.004); sl*=far*uSea.x;
   vec3 n1=vec3(clamp(s1.xy*.8+.5,0.,1.),sat(s1.z*.2+.5+s2.z*.07));
   vec3 N=normalize(N0-T*sl.x-B*sl.y);
   // the thrown lip tears into ragged fingers where it gets thin
@@ -73,6 +74,7 @@ void main(){
   float g1=1.-abs(uFo.w*2.-1.),g2=1.-g1,gk=1./sqrt(g1*g1+g2*g2); vec2 ua=uv-di.xy,ub=uv-di.zw+vec2(5.3,2.1); float D1=.5-.5*gk;
   vec3 la=(texture2D(tLace,ua/10.5).rgb*g1+texture2D(tLace,ub/10.5).rgb*g2)*gk+D1,lb=(texture2D(tLace,ua.yx/3.3+.37).rgb*g1+texture2D(tLace,ub.yx/3.3+.37).rgb*g2)*gk+D1; float stk=texture2D(tLace,uv*vec2(.040,.30)).r;
   float cov=vA.y*vB.w; cov=max(cov,mix(vC.x*(.70+.35*(n1.z-.5)),F.r*.98,fe)); cov=max(cov,wall*ss(.55,1.,stk*.7+la.b*.12+lb.g*.25)*.36*ss(.3,.5,p)); cov=max(cov,curt*(.30+.62*stk)); cov=max(cov,wash*(.45+.4*lb.g));
+  if(uSea.z>.01){vec2 q=uv-drift*.9;float c=texture2D(tLace,q/19.).r*.65+texture2D(tLace,q.yx/6.7+.41).r*.35;cov=max(cov,uSea.z*ss(.60,.82,c)*(1.-wall*.7));}
   cov=max(cov,fray*.92); if(dB<14.)cov=max(cov,.30*ss(.42,.85,textureLod(tLace,uv/67.,2.).r)*ss(14.,5.,dB)*(1.-ss(.2,.36,p)));
   float churn=max(F.b,ss(.62,.80,p)*vB.w*ss(.4,.9,vA.y)),milk=sat(max(F.g,vA.y*vB.w));
   float body=ss(.60,.97,cov),web=la.r*.60+lb.g*.40,foam=0.,ca=1.; vec3 fc=vec3(0.),Hh=normalize(V+uSunDir);

@@ -18,7 +18,7 @@ export class WaveSpray {
   constructor(U, n = 340) {
     const id = new Float32Array(n); for (let i = 0; i < n; i++) id[i] = (i * 0.6180339887) % 1; this.n = n; // shuffled, so thinning the count thins every kind equally
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, uHero: { value: 0 }, uAmt: { value: 1 } }, fragmentShader: FS, vertexShader: `${COMMON}${WAVE}
-attribute float id; uniform int uHero; uniform float uAmt; uniform vec3 uSunDir; ${BOOK}
+attribute float id; uniform int uHero; uniform vec4 uWind; uniform float uAmt; uniform vec3 uSunDir; ${BOOK}
 void main(){
   int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*917.13+1.); int ty=id<.19?0:id<.35?3:id<.43?4:1;
   float life=ty==0?2.4:ty==1?1.55:ty==2?1.25:ty==3?1.15:1.5; float ph=uT/life+s0.x,cy=floor(ph),k=ph-cy,age=k*life; vec4 r=h4(id*413.7+cy*13.1),g=h4(id*735.3+cy*7.7+4.);
@@ -27,7 +27,8 @@ void main(){
   vec3 P=vec3(0.,-60.,0.); vec2 size=vec2(0.); float al=0.,book=2.,rot=0.,base=0.,flip=g.w>.5?1.:-1.,L=sqrt(H),shd=1.;
   if(ty==0){ // offshore wind tearing a veil off the crest
     float on=ss(.35,.45,p)*ss(.86,.72,p),lx=mix(-.40,-.13,r.y); vec4 A=mix(textureLod(tA,tuv(lx,p,1.),0.),textureLod(tA,tuv(lx,p,0.),0.),hol);
-    P=vec3(xb+(lx+hs*A.x)*H+c*.84*age-age*age*(2.6+2.2*g.x),H*hs*A.y+age*(1.0+2.4*g.y)*L*.35-1.3*age*age,z+(g.z-.5)*1.8*age); size=H*vec2(.12+.34*k,.09+.24*k)*(.7+.7*r.z); al=on*.50*(1.-k)*ss(0.,.07,k); book=r.w<.36?3.:2.; if(book>2.5){al*=1.8;size*=.9;} rot=(g.x-.5)*.6;}
+    float blown=max(0.,-uWind.x)+.45*abs(uWind.y),ws=uWind.z; on*=sat(blown*ws);
+    P=vec3(xb+(lx+hs*A.x)*H+c*.84*age+age*age*(2.6+2.2*g.x)*uWind.x*ws,H*hs*A.y+age*(1.0+2.4*g.y)*L*.35-1.3*age*age,z+(g.z-.5)*1.8*age+age*age*3.*uWind.y*ws); size=H*vec2(.12+.34*k,.09+.24*k)*(.7+.7*r.z)*(.7+.3*ws); al=on*.50*(1.-k)*ss(0.,.07,k); book=r.w<.36?3.:2.; if(book>2.5){al*=1.8;size*=.9;} rot=(g.x-.5)*.6;}
   else if(ty==3){ // heavy droplets flung off the lip and out of the impact
     float on=ss(.47,.56,p)*ss(.86,.72,p)*mix(.4,1.,hol),lp=step(.5,r.w); vec4 A=mix(textureLod(tA,tuv(-.12,p,1.),0.),textureLod(tA,tuv(-.12,p,0.),0.),hol); P=lp>.5?vec3(xb+H*(-.12+hs*A.x)+c*1.05*age,H*hs*A.y-3.*age*age+age*1.5,z):vec3(xb+H*1.15*hs+c*1.08*age,H*.16*hs+age*L*2.6*(.5+r.y)-4.6*age*age,z); size=H*vec2(.24+.40*k)*(.6+.6*r.z); al=on*1.6*ss(0.,.05,k)*(1.-k*.5); book=3.;}
   else if(ty==1){ // the curtain: ropes of water torn from the edge of the lip, falling behind it

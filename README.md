@@ -38,6 +38,7 @@ Clear a space about 2 m by 2 m. You will be swinging your arms and standing up q
 - `tools/bake-fluid.c`: 3D fluid simulation of the lip landing and turning into whitewater. `bake-fluid.py` packs its water surface and droplet paths for the game. `bake-boil.c` makes the churning foam surface.
 - `tools/bake-ripple.py`: a looping patch of wind-ruffled sea from a wave spectrum, used for every ripple on the water. `bake-skin-detail.py` makes the pores and water beads on the skin.
 - `python3 tools/bake-overcast.py` paints the grey Tahiti sky over the shape of the clear one.
+- Time of day, weather, wind strength and wind direction are set in either menu (`js/weather.js`); `?weather=storm&windFrom=onshore` and the like work in the address bar.
 - `js/foam.js`: live foam solver on the GPU. `js/spray.js`: droplets. `js/wipeout.js`: falls, tumbling and hold-downs. `js/body.js`: full-body solver for the surfer.
 - URL options: `?spot=waimea&size=2&dir=left&assist=1`
 
