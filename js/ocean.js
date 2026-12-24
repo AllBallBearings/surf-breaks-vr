@@ -37,19 +37,32 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
 }`;
 const FS = `${COMMON}${SKY}${BATHY}${HULL}${BOIL}
-uniform sampler2D tFo,tDi; uniform vec4 uFo; uniform float uT,uUnder,uMurk; uniform vec3 uTint; uniform sampler2D tN,tWW,tLace,tReef,tCau;
+uniform sampler2D tFo,tDi; uniform highp sampler2DArray tRip; uniform vec4 uFo; uniform float uT,uUnder,uMurk; uniform vec3 uTint; uniform sampler2D tN,tWW,tLace,tReef,tCau;
 varying vec3 vP,vN,vT; varying vec4 vA,vB; varying vec4 vC;
+// wind ripples from a real sea spectrum: slope in xy, height in z
+vec3 rip(vec2 q,float t,vec2 dx,vec2 dy){float l=mod(t*16.,64.),a=floor(l);vec3 v=mix(textureGrad(tRip,vec3(q,a),dx,dy).rgb,textureGrad(tRip,vec3(q,mod(a+1.,64.)),dx,dy).rgb,l-a)-.5;return v*vec3(1.6,1.6,5.26);}
+// the finer layer takes the nearest frame only: half the cost, and too small to see it step
+vec3 rip1(vec2 q,float t,vec2 dx,vec2 dy){vec3 v=textureGrad(tRip,vec3(q,mod(floor(t*16.+.5),64.)),dx,dy).rgb-.5;return v*vec3(1.6,1.6,5.26);}
 vec4 boil(vec2 q,float l,vec2 dx,vec2 dy){l=mod(l,32.);float a=floor(l);return mix(textureGrad(tBoil,vec3(q,a),dx,dy),textureGrad(tBoil,vec3(q,mod(a+1.,32.)),dx,dy),l-a);}
 void main(){
   vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT); vec3 B=cross(T,N0);
   float p=vA.x,ao=vA.z,xi=vB.z; vec2 uv=vB.xy; vec3 amb=mix(uHor,uZen,.55);
   float wall=ss(.27,.44,p)*ss(.84,.72,p)*ss(-.35,.0,xi)*ss(1.15,.75,xi);
   float curt=ss(-.52,-.36,xi)*ss(.0,-.10,xi)*ss(.45,.55,p)*ss(.86,.74,p)*vB.w; // outside of the falling lip
-  // ripples: wind chop on the flats, glassy ribs drawn up the face
-  vec3 n1=texture2D(tN,uv/12.+uT*vec2(.011,.006)).xyz; vec3 n2=texture2D(tN,uv.yx*vec2(.27,-.27)+uT*vec2(-.021,.016)).xyz;
-  vec2 rib=texture2D(tN,uv*vec2(.022,.15)).xy-.5; float far=1./(1.+D*.006);
-  vec2 sl=(n1.xy-.5)*mix(.62,.20,wall)+(n2.xy-.5)*mix(.30,.13,wall)+vec2(rib.x*.14,rib.y*.42)*wall; sl*=far;
+  // ripples: wind sea on the flats; on the face the same sea is drawn out along the flow and carried up the wall
+  vec2 ux=dFdx(uv),uy=dFdy(uv);
+  vec2 q1=uv/11.+uT*vec2(.014,.008),q2=uv.yx*vec2(1.,-1.)/3.1+uT*vec2(-.05,.036);
+  vec3 s1=rip(q1,uT,ux/11.,uy/11.),s2=rip1(q2,uT*1.13+1.7,ux.yx/3.1,uy.yx/3.1);
+  vec2 sl=s1.xy*.50+vec2(s2.y,-s2.x)*.34;
+  float hgt=s1.z*.5+s2.z*.5,flow=max(wall,ss(-.62,-.30,xi)*ss(.45,.55,p)*ss(.90,.76,p)*vB.w);
+  if(flow>.01){vec2 k1=vec2(.34,1.)/3.3,k2=vec2(.50,1.)/1.15;vec3 f1=rip(uv*k1+vec2(uT*.42,0.),uT,ux*k1,uy*k1),f2=rip1(uv*k2+vec2(uT*1.3,.37),uT*1.4,ux*k2,uy*k2); hgt=mix(hgt,f1.z*.7+f2.z*.45,flow);
+    vec2 rib=texture2D(tN,uv*vec2(.022,.15)).xy-.5; sl=mix(sl,f1.xy*vec2(.24,.52)+f2.xy*vec2(.14,.26)+vec2(rib.x*.05,rib.y*.12),flow);}
+  float far=1./(1.+D*.004); sl*=far;
+  vec3 n1=vec3(clamp(s1.xy*.8+.5,0.,1.),sat(s1.z*.2+.5+s2.z*.07));
   vec3 N=normalize(N0-T*sl.x-B*sl.y);
+  // the thrown lip tears into ragged fingers where it gets thin
+  float edge=ss(-.42,-.24,xi)*ss(.10,-.04,xi)*ss(.47,.54,p)*ss(.86,.76,p)*vB.w*ss(.50,.12,vA.w),fray=0.;
+  if(edge>.01){float n=texture2D(tWW,vec2(uv.y/.9,xi*2.6-uT*.8)).b*.65+texture2D(tWW,vec2(uv.y/.27+.3,xi*6.-uT*2.1)).b*.35;float k=edge*1.25-ss(.22,.78,n);if(k>.12)discard;fray=ss(-.36,.10,k);}
   float dB=bathy(vP.xz),d0=max(dB+vP.y,.15);
   // contact with the board and shade of the surfer
   float shade=1.,wash=0.; if(uBD.z>.5&&D<6.){vec3 b=hullPt(vP);if(abs(b.y)<.7){vec2 q=abs(b.xz)/uBD.xy;float e=pow(q.x*q.x*q.x*q.x+q.y*q.y*q.y,.27);shade=mix(.30,1.,ss(.80,1.75,e));wash=uBD.w*ss(1.9,1.02,e)*ss(-1.,-.2,b.x/uBD.x+.35*uBD.w);}
@@ -60,7 +73,7 @@ void main(){
   float g1=1.-abs(uFo.w*2.-1.),g2=1.-g1,gk=1./sqrt(g1*g1+g2*g2); vec2 ua=uv-di.xy,ub=uv-di.zw+vec2(5.3,2.1); float D1=.5-.5*gk;
   vec3 la=(texture2D(tLace,ua/10.5).rgb*g1+texture2D(tLace,ub/10.5).rgb*g2)*gk+D1,lb=(texture2D(tLace,ua.yx/3.3+.37).rgb*g1+texture2D(tLace,ub.yx/3.3+.37).rgb*g2)*gk+D1; float stk=texture2D(tLace,uv*vec2(.040,.30)).r;
   float cov=vA.y*vB.w; cov=max(cov,mix(vC.x*(.70+.35*(n1.z-.5)),F.r*.98,fe)); cov=max(cov,wall*ss(.55,1.,stk*.7+la.b*.12+lb.g*.25)*.36*ss(.3,.5,p)); cov=max(cov,curt*(.30+.62*stk)); cov=max(cov,wash*(.45+.4*lb.g));
-  if(dB<14.)cov=max(cov,.30*ss(.42,.85,textureLod(tLace,uv/67.,2.).r)*ss(14.,5.,dB)*(1.-ss(.2,.36,p)));
+  cov=max(cov,fray*.92); if(dB<14.)cov=max(cov,.30*ss(.42,.85,textureLod(tLace,uv/67.,2.).r)*ss(14.,5.,dB)*(1.-ss(.2,.36,p)));
   float churn=max(F.b,ss(.62,.80,p)*vB.w*ss(.4,.9,vA.y)),milk=sat(max(F.g,vA.y*vB.w));
   float body=ss(.60,.97,cov),web=la.r*.60+lb.g*.40,foam=0.,ca=1.; vec3 fc=vec3(0.),Hh=normalize(V+uSunDir);
   if(cov>.02){
@@ -70,6 +83,7 @@ void main(){
     vec2 q=mix(g1>.5?ua:ub,an.y>max(an.x,an.z)?w3p.xz:an.x>an.z?w3p.yz:w3p.xy+17.,mv),dx=mv<.5?dFdx(uv):an.y>max(an.x,an.z)?px.xz:an.x>an.z?px.yz:px.xy,dy=mv<.5?dFdy(uv):an.y>max(an.x,an.z)?py.xz:an.x>an.z?py.yz:py.xy; float lt=uT*mix(3.,15.,sat(churn));
     vec4 w1=boil(q/7.5,lt,dx/7.5,dy/7.5),w2=boil(q.yx/2.6,lt*1.4+9.,dx.yx/2.6,dy.yx/2.6),w3=textureGrad(tWW,q*1.13,dx*1.13,dy*1.13);
     float h=w1.b*.40+w2.b*.34+w3.b*.26; float fld=mix(web,h*.90+.12*la.b,body*.75); foam=1.-exp(-max(fld-(1.-cov*1.16),0.)*mix(9.,14.,body)); foam=max(foam,body*ss(.9,1.,cov)*.97); foam=max(foam,ss(1.0,1.07,vA.y)*.93); foam*=1.-.62*wall*(1.-ss(.35,.7,vA.y))*(1.-ss(.2,.5,wash))*(1.-ss(.25,.6,F.r));
+    foam*=1.-.42*(1.-ss(.15,.55,churn))*(1.-wall)*(1.-body)*(1.-wash)*(1.-fray);
     vec2 g=(w1.xy*2.-1.)*mix(.40,.95,body)*mix(.6,1.,ss(.8,4.,D))+(w2.yx*2.-1.)*mix(.45,.75,body)+(w3.xy*2.-1.)*.55*ss(60.,8.,D);
     vec3 Nf=normalize(N0*mix(1.7,1.0,body)+T*g.x+B*g.y); ca=mix(1.,ss(.08,.66,w1.b),.80*body)*mix(1.,ss(.10,.70,w2.b),.35+.45*body)*mix(1.,w3.a,.45);
     float nl=dot(Nf,uSunDir),dif=sat(nl*.68+.32)*mix(.35,1.,ao)*mix(.45,1.,ca)*mix(1.,shade,.7),thin=1.-body;
@@ -95,10 +109,10 @@ void main(){
     if(cov>.04&&cov<.9&&D<60.){float s=texture2D(tLace,((g1>.5?ua:ub)+uSunDir.xz*.22)/10.5).r*.6+lb.g*.4;refr*=1.-.50*ss(0.,.16,s-(1.-cov*1.16))*(1.-foam);} // foam throws its shadow into the water
     refr*=mix(shade,1.,.25);
     // sun glowing through the thin lip and crest
-    float ph=.32+1.5*pow(sat(dot(-V,uSunDir)*.6+.4),3.); vec3 sss=mix(uSunCol,vec3(dot(uSunCol,vec3(.333))),.7)*vec3(.13,.58,.58)*uTint*exp(-vA.w*vec3(1.15,.34,.30))*ph*vB.w*ss(.22,.45,p); refr+=sss*.30*(.34+.55*stk+1.1*(rib.y+.18)+.5*(n1.x-.5));
+    float ph=.32+1.5*pow(sat(dot(-V,uSunDir)*.6+.4),3.); vec3 sss=mix(uSunCol,vec3(dot(uSunCol,vec3(.333))),.7)*vec3(.13,.58,.58)*uTint*exp(-vA.w*(1.+clamp(-hgt*.22,-.18,.30))*vec3(1.55,.44,.37))*ph*vB.w*ss(.22,.45,p)*(1.+clamp(hgt*.16,-.14,.22)); refr+=sss*.30*(.34+.55*stk+1.1*(s2.x*.30+.18)+.5*(n1.x-.5));
     refr+=uSunCol*vec3(.02,.16,.15)*uTint*vB.w*ss(.25,.5,p)*ss(.2,-.25,xi-.25)*exp(-vA.w*.18)*.35;
     // ---- reflection ----
-    vec3 R=reflect(-V,normalize(mix(N0,N,.38))); float open=ss(.35,.95,R.z*vC.y),vis=mix(max(ao,open*.8),1.,ss(.5,.95,ao)); float up=ss(-.40,.12,R.y); R.y=sqrt(R.y*R.y+.014); R=normalize(R);
+    vec3 R=reflect(-V,normalize(mix(N0,N,mix(.66,.55,wall)))); float open=ss(.35,.95,R.z*vC.y),vis=mix(max(ao,open*.8),1.,ss(.5,.95,ao)); float up=ss(-.40,.12,R.y); R.y=sqrt(R.y*R.y+.014); R=normalize(R);
     vec3 sky=skyLod(R,clamp(4.2+D*.03,4.2,6.)); vec3 wat=wb*light*1.3+sss*.5; vec3 refl=mix(wat,sky,up*vis);
     float F=.02+.98*pow(1.-nv,5.); F*=mix(1.,.72,ss(20.,220.,D))*mix(.5,1.,shade);
     col=mix(refr,refl,F);

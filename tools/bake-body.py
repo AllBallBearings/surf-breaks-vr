@@ -48,7 +48,7 @@ eyeL=V[[i for q in F if q[0]=='helper-l-eye' for i,_ in q[1]]].mean(0);print('ey
 def vnormals(verts,faces):
     n=np.zeros_like(verts)
     for f in faces:
-        q=verts[f];c=np.cross(q[1]-q[0],q[2]-q[0])+(np.cross(q[2]-q[0],q[3]-q[0]) if len(f)==4 else 0)
+        q=verts[f];c=sum(np.cross(q[k]-q[0],q[k+1]-q[0]) for k in range(1,len(f)-1))
         for i in f:n[i]+=c
     return n/np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-12)
 body=[f for gg,f in F if gg=='body'];tights=[f for gg,f in F if gg=='helper-tights']
@@ -57,9 +57,49 @@ hw=WM[:,ix['head']]+WM[:,ix['neck01']]*.0
 kneeY=H('lowerleg01.L')[1];hipY=H('upperleg01.L')[1];waist=hipY+.085;hem=kneeY+.10
 arm=np.array([sum(WM[i,ix[n]] for n in names if any(k in n for k in('arm','wrist','finger','shoulder','clavicle'))) for i in range(nv)])
 def fsel(fs,p): return [f for f in fs if p([i for i,_ in f])]
-isHead=lambda I:np.mean([V[i,1] for i in I])>H('neck01')[1]-.012+.10*(np.mean([V[i,2] for i in I])<-.02) and np.mean(arm[I])<.3
+isHead=lambda I:np.mean([V[i,1] for i in I])>H('neck01')[1]-.035+.012*(np.mean([V[i,2] for i in I])<-.02) and np.mean(arm[I])<.3
 hid=lambda I:np.mean([V[i,1] for i in I])<waist-.025 and np.mean([V[i,1] for i in I])>hem+.035 and np.mean(arm[I])<.3
 headF=fsel(body,isHead);skinF=fsel(body,lambda I:not isHead(I) and not hid(I))
+def catmull(faces,sel):
+    """One Catmull-Clark step on the selected faces. The rim of the selection stays put and its neighbours are split to match, so there are no cracks."""
+    global V,WM,VT,N
+    Vl=list(V);Wl=list(WM);Tl=list(VT);S=[f for f,m in zip(faces,sel) if m];K=lambda a,b:(min(a,b),max(a,b))
+    fp=[];ef={};vf={};ve={}
+    for k,f in enumerate(S):
+        I=[i for i,_ in f];fp.append(V[I].mean(0))
+        for n,i in enumerate(I):
+            j=I[(n+1)%len(I)];e=K(i,j);ef.setdefault(e,[]).append(k);vf.setdefault(i,set()).add(k);ve.setdefault(i,set()).add(e);ve.setdefault(j,set()).add(e)
+    rim={e for e,l in ef.items() if len(l)<2};fixed={i for e in rim for i in e}
+    for f,m in zip(faces,sel):
+        if not m: fixed.update(i for i,_ in f)
+    E={}
+    for e,l in ef.items():
+        a,b=e;E[e]=len(Vl);Vl.append((V[a]+V[b])/2 if e in rim else (V[a]+V[b]+fp[l[0]]+fp[l[1]])/4);Wl.append((WM[a]+WM[b])/2)
+    for i,fs in vf.items():
+        if i in fixed: continue
+        n=len(ve[i]);Fm=np.mean([fp[k] for k in fs],0);Rm=np.mean([(V[a]+V[b])/2 for a,b in ve[i]],0);Vl[i]=(Fm+2*Rm+(n-3)*V[i])/n
+    tm={}
+    def tmid(a,b):
+        k=K(a,b)
+        if k not in tm: tm[k]=len(Tl);Tl.append((VT[a]+VT[b])/2)
+        return tm[k]
+    out=[]
+    for f,m in zip(faces,sel):
+        n=len(f)
+        if m:
+            c=len(Vl);I=[i for i,_ in f];Vl.append(V[I].mean(0));Wl.append(WM[I].mean(0));ct=len(Tl);Tl.append(np.mean([VT[t] for _,t in f],0))
+            mid=[(E[K(f[k][0],f[(k+1)%n][0])],tmid(f[k][1],f[(k+1)%n][1])) for k in range(n)]
+            for k in range(n): out.append([f[k],mid[k],(c,ct),mid[k-1]])
+        else:
+            q=[]
+            for k in range(n):
+                q.append(f[k]);e=K(f[k][0],f[(k+1)%n][0])
+                if e in E: q.append((E[e],tmid(f[k][1],f[(k+1)%n][1])))
+            out.append(q)
+    V=np.array(Vl);WM=np.array(Wl);VT=np.array(Tl);return out
+nbase=len(V)
+skinF=catmull(skinF,[np.mean(arm[[i for i,_ in f]])>.45 for f in skinF])
+N=vnormals(V,[[i for i,_ in f] for f in skinF+headF]);print('arms subdivided, verts',len(V)-nbase)
 sF=fsel(tights,lambda I:hem-.05<np.mean([V[i,1] for i in I])<waist+.035 and np.mean(arm[I])<.3)
 # ---- shorts: subdivide the tights twice, then hang them loose
 SV=list(V);SW=list(WM);ST=list(VT)
@@ -112,7 +152,7 @@ SN=vnormals(SV,[[i for i,_ in f] for f in S1])
 def raster(fs,verts,nor,vt,W_,size):
     P=np.zeros((size,size,3),np.float32);Q=np.zeros((size,size,3),np.float32);C=np.zeros((size,size),bool);VI=np.zeros((size,size),np.int32)
     for f in fs:
-        for t in ((0,1,2),(0,2,3))[:len(f)-2]:
+        for t in [(0,k,k+1) for k in range(1,len(f)-1)]:
             a=[f[k] for k in t];uv=np.array([[vt[x[1]][0],1-vt[x[1]][1]] for x in a])*size;lo=np.floor(uv.min(0)-1).astype(int);hi=np.ceil(uv.max(0)+1).astype(int);lo=np.maximum(lo,0);hi=np.minimum(hi,size-1)
             X,Y=np.meshgrid(np.arange(lo[0],hi[0]+1)+.5,np.arange(lo[1],hi[1]+1)+.5);d=(uv[1,1]-uv[2,1])*(uv[0,0]-uv[2,0])+(uv[2,0]-uv[1,0])*(uv[0,1]-uv[2,1])
             if abs(d)<1e-9: continue
@@ -130,8 +170,8 @@ def bone_t(p,n):
 def skin(size=2048):
     P,Q,C,VI=raster(skinF+headF,V,N,VT,WM,size);col=np.zeros((size,size,3));w=lambda k:sum(WM[:,ix[n]] for n in names if any(q in n for q in k))[VI]
     hand=G(w(('wrist','finger')),2);foot=G(w(('foot',)),2);farm=G(w(('lowerarm',)),3);shank=G(w(('lowerleg',)),3)
-    mot=.6*n3(P,60,0,3)+.4*n3(P,300,1,2);base=np.array([.60,.355,.235]);col[:]=base
-    col*=(1+.045*mot)[...,None];red=np.zeros((size,size));H_=np.zeros((size,size)) # height in metres
+    mot=.6*n3(P,60,0,3)+.4*n3(P,300,1,2);base=np.array([.385,.232,.148]);col[:]=base
+    col*=(1+.075*mot)[...,None];col*=(1+.085*n3(P,22,2,3)[...,None]*np.array([.6,1.0,1.1]));red=np.zeros((size,size));H_=np.zeros((size,size)) # height in metres
     def spot(c,r,amt): 
         nonlocal red;red+=amt*np.exp(-((P-c)**2).sum(-1)/r**2)
     for s in('.L','.R'):
@@ -170,9 +210,9 @@ def skin(size=2048):
     for s in('.L','.R'): # toenails: tips of the feet, facing up
         a,b=H('foot'+s),TL('foot'+s);zt=P[...,2];tip=(foot>.5)&(Q[...,1]>.55)&(zt>V[:13380,2][WM[:13380,ix['foot'+s]]>.8].max()-.034);cell=n3(P,900,0);nail=np.maximum(nail,(tip&(zt>V[:13380,2][WM[:13380,ix['foot'+s]]>.8].max()-.020)&((P[...,0]>0)==(s=='.L'))).astype(float)*.55)
     nail=G(nail,.8)
-    col=col*(1-.55*pale[...,None])+np.array([.76,.50,.40])*.55*pale[...,None]
-    red=np.clip(red,0,1)[...,None];col=col*(1-red*[.02,.24,.26])
-    col*=1-.16*(G(ve,1.2)[...,None])*[1.0,.55,.35]
+    col=col*(1-.55*pale[...,None])+np.array([.66,.38,.28])*.55*pale[...,None]
+    red=np.clip(red,0,1)[...,None];col=col*(1-red*[.01,.15,.17])
+    col*=1-.12*(G(ve,1.2)[...,None])*[1.0,.55,.35]
     # limb hair, drawn along the limb
     hp=P*[1,.12,1];hr=ss(1.5,2.3,n3(hp,1000,1))*np.clip(farm*.6+shank*1.0,0,1)*(1-pale)*ss(-.6,.5,n3(P,45,2));col*=(1-.38*hr)[...,None]
     fr=ss(2.35,2.9,n3(P,420,2))*(1-pale)*ss(H('spine03')[1],H('neck01')[1],P[...,1]);col*=(1-.28*fr[...,None]*[.6,1,1.1])
@@ -217,7 +257,12 @@ for f in skinF:
     I=[i for i,_ in f]
     for k in range(len(I)): ec[frozenset((I[k],I[(k+1)%len(I)]))]+=1
 ny=H('neck01')[1]-.06;loop=[(f[k],f[(k+1)%len(f)]) for f in skinF for k in range(len(f)) if ec[frozenset((f[k][0],f[(k+1)%len(f)][0]))]==1 and V[f[k][0],1]>ny and V[f[(k+1)%len(f)][0],1]>ny]
-c=np.mean([V[a[0]] for a,b in loop],0)-[0,.012,0];V=np.vstack([V,c]);N=np.vstack([N,[0,1,0]]);WM=np.vstack([WM,WM[loop[0][0][0]]]);ci=(len(V)-1,loop[0][0][1]);skinF=skinF+[[b,a,ci] for a,b in loop]
+c=np.mean([V[a[0]] for a,b in loop],0)-[0,.008,0];rim={a[0] for a,b in loop}|{b[0] for a,b in loop};chest=np.zeros(len(names));chest[ix['spine01']]=1
+for i in {i for f in skinF for i,_ in f}:
+    n=WM[i,ix['neck01']]+WM[i,ix['head']]
+    if i in rim: WM[i]=chest
+    elif n>0: WM[i,ix['neck01']]=WM[i,ix['head']]=0;WM[i]+=chest*n  # the collar stays with the chest, however far the head turns
+V=np.vstack([V,c]);N=np.vstack([N,[0,1,0]]);WM=np.vstack([WM,chest]);ci=(len(V)-1,loop[0][0][1]);skinF=skinF+[[(b[0],ci[1]),(a[0],ci[1]),ci] for a,b in loop]
 # ---- pack
 blob=b'';parts={}
 for nm,fs,ve,no,t,wm in(('skin',skinF,V,N,VT,WM),('head',headF,V,N,VT,WM),('shorts',S1,SV,SN,ST,SW)):
@@ -228,7 +273,7 @@ for nm,fs,ve,no,t,wm in(('skin',skinF,V,N,VT,WM),('head',headF,V,N,VT,WM),('shor
             k=(i,j) if nm!='head' else (i,0)
             if k not in m: m[k]=len(key);key.append(k)
             q.append(m[k])
-        I+=[q[0],q[1],q[2]]+([q[0],q[2],q[3]] if len(q)==4 else [])
+        I+=[x for k in range(1,len(q)-1) for x in (q[0],q[k],q[k+1])]
     vi=np.array([k[0] for k in key]);w=wm[vi];o=np.argsort(-w,1)[:,:4];ww=np.take_along_axis(w,o,1);ww/=ww.sum(1,keepdims=True);q=np.floor(ww*255);q[:,0]+=255-q.sum(1)
     pad=lambda b:b+b'\0'*(-len(b)%4);off=len(blob)
     blob+=ve[vi].astype('<f4').tobytes()+pad((no[vi]*127).astype('i1').tobytes())+(np.clip(np.array([t[k[1]] for k in key]),0,1)*65535).astype('<u2').tobytes()+o.astype('u1').tobytes()+q.astype('u1').tobytes()+pad(np.array(I,'<u2').tobytes())
