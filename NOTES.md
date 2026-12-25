@@ -115,3 +115,21 @@ References: [Praia do Norte](https://en.wikipedia.org/wiki/Praia_do_Norte_(Nazar
 - The splash where the lip lands now fades in with its own height. It used to snap to solid white along a straight line on big waves.
 
 References: [Waimea Bay](https://en.wikipedia.org/wiki/File:WaimeaBay.jpg), [Haleakala from the Big Island](https://en.wikipedia.org/wiki/File:Haleakal%C4%81_as_seen_from_Big_Island,_Hawaii.jpg), [Pillar Point](https://en.wikipedia.org/wiki/File:Pillar_Point.jpg), [Haleakala cloud and inversion](https://www2.hawaii.edu/~dennis/GeoBook/chapter_3/local.htm), [mountains behind Teahupo'o](https://www.traveller.com.au/breaks-with-tradition-1umoi), [Pupukea](https://www.hawaiilife.com/blog/oahu-north-shore-pupukea-gods-country/), [Monte de Sao Bartolomeu](https://www.waymarking.com/waymarks/wmD0F3_Monte_de_S_Bartolomeu_SBrs_Nazar_Leiria_Portugal).
+
+### Wave faces against the surfer
+
+Drawn faces already matched their labels, but from the board they did not feel that tall. Measured from trough to crest during simulated rides:
+
+- The surfer cruised almost halfway up the face, so an 18 m wave at Mavericks had about 10.6 m above the board. On swells over 9 m the natural line is now lower (`low` in `js/sim.js`). The limit is .12, and .06 on slabs such as Teahupo'o: any lower and some cutbacks run out onto the flat.
+- The peak of a wedge stayed where you took off, and the wave shrank as you rode away from it. It now runs along with the lip.
+- Code Red at Mavericks is a 73 ft face, up from 63, and Nazaré is 85 ft, down from 90. Their measured records are [76 ft](https://www.surfer.com/news/alo-slebir-mavericks-official-wave-measurement) and 86 ft.
+- The drawn face is 6% taller than `sizes`. Menus and messages now give the drawn height, in metres and feet, through `face()` in `js/breaks.js`.
+
+### Small days
+
+Pipeline, Teahupo'o, Sunset and Waimea have a fourth size, `Small`. Nazaré, Jaws and Mavericks do not, because people only go there when they are big.
+
+- The face is 9 ft at the first three, the average [Wikipedia gives for Pipeline](https://en.wikipedia.org/wiki/Banzai_Pipeline). Waimea's is 19 ft, a judgement: the bay is calm enough to swim in when the swell is small.
+- It is the last entry in `sizes`, so saved settings and links keep their meaning. `sizesAt()` lists the sizes of a break, smallest first. Moving to a break without a small day falls back to Solid.
+- Anything looked up by size needs a fourth value. Water clarity (`worse` in `js/main.js`) lacked one at first, which gave brown water and black holes in the foam.
+- There is little headroom in a 9 ft barrel. With Raw help the lip can catch a surfer who stands tall, so crouch.

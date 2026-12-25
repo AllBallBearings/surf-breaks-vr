@@ -95,6 +95,17 @@ Line numbers are for this branch as it stands.
 - The user asked for researched, awe-inspiring terrain behind every shore. `tools/bake-land.py` now ray-marches real elevation tiles for all seven breaks and colours them from satellite photographs (only the 2016 layer, whose licence allows any use with credit); see the table in `NOTES.md`.
 - To change one: edit its row in `P`, preview with `PREVIEW=folder`, bake, and keep `LAND` in `js/main.js` equal to `top`. Do not commit the tiles.
 
+### 4.8 Wave faces against the surfer (branch `true-wave-faces`)
+
+- The user felt the faces were too small beside the surfer. See "Wave faces against the surfer" in `NOTES.md`: lower line on big waves, wedges that keep their size, record-based heights at Mavericks and Nazaré, and heights in feet.
+- Still to judge in a headset: whether the wall now feels right. If not, the next thing to try is the view, not the size.
+
+### 4.9 Small days (branch `true-wave-faces`)
+
+- New `Small` size at Pipeline, Teahupo'o, Sunset and Waimea only. See "Small days" in `NOTES.md`.
+- The tests now cover it: 200 drops, 150 rides and 300 cutbacks. In `test-turns.mjs` the surfer crouches on small days, with the eyes at the height the game gives that crouch.
+- Still to judge in a headset: how tight the small barrels feel at real standing height.
+
 ## 5. Research so far
 
 One round of searches. It was thin: no measured visibility for any break, and nothing useful on Teahupo‘o, the look of the Pe‘ahi cliffs, or Nazaré's geology. These come from search summaries; I have not opened the pages themselves.

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Waves, Surfer, setTable } from '../js/sim.js';
 import { BANDS, WINDS } from '../js/conditions.js';
-import { BREAKS } from '../js/breaks.js';
+import {BREAKS,sizesAt} from '../js/breaks.js';
 import { curve, damp, wrap } from '../js/controls.js';
 let seed=809;
 Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
@@ -19,7 +19,7 @@ assert.ok(Math.abs(wrap(2*Math.PI+.41)-.41)<1e-6);
 let runs=0;
 for(const spot of Object.keys(BREAKS)){
   for(const wind of Object.keys(WINDS)){
-    for(const size of [0,1,2]){
+    for(const size of sizesAt(BREAKS[spot])){
       for(const dir of ['left','right']){
         const W=new Waves(spot,size,dir,wind),S=new Surfer(W,0);
         assert.equal(W.chop.length,BANDS);
