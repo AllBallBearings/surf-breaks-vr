@@ -2,7 +2,7 @@ import { label } from './conditions.js';
 // In-headset text and menu, drawn to a canvas and floated in front of the surfer.
 import * as THREE from 'three';
 import { DYES } from './suits.js';
-import { BREAKS, SIZE_NAMES, ASSIST_NAMES } from './breaks.js';
+import { face, BREAKS, SIZE_NAMES, ASSIST_NAMES } from './breaks.js';
 const W = 1024, H = 640, FT = '"Avenir Next","Segoe UI",Roboto,Helvetica,Arial,sans-serif';
 export class Panel {
   constructor() { this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H; this.x = this.c.getContext('2d'); this.t = new THREE.CanvasTexture(this.c); this.t.colorSpace = THREE.SRGBColorSpace; this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5 * H / W), new THREE.MeshBasicMaterial({ map: this.t, transparent: true, depthTest: false, toneMapped: false })); this.mesh.renderOrder = 90; this.mesh.visible = false; this.on = 0; this.a = 0; this.menuOn = false; this.hit = []; this.hov = null; this.yaw = null; }
@@ -13,7 +13,7 @@ export class Panel {
   result(h, rows, foot, tip) { if (this.menuOn) return; this.x.clearRect(0, 0, W, H); this.text(h, W / 2, 200, `600 84px ${FT}`, '#fff'); rows.forEach(([v, l], i) => { const x = 152 + i * 240; this.text(v, x, 330, `600 54px ${FT}`, '#fff'); this.text(l, x, 376, `400 30px ${FT}`, '#cfe6e3'); }); if (foot) this.wrap(foot, 460, `400 36px ${FT}`, '#e3f2f0'); if (tip) this.wrap(tip, 580, `600 32px ${FT}`, '#77f5da'); this.t.needsUpdate = true; this.on = 1; }
   menu(on, cfg, cb) {
     this.menuOn = on; this.on = on ? 1 : 0; if (!on) return; this.cb = cb; this.cfg = cfg; const c = this.x, b = BREAKS[cfg.spot]; c.clearRect(0, 0, W, H); c.fillStyle = 'rgba(6,32,38,.88)'; c.beginPath(); c.roundRect(0, 0, W, H, 34); c.fill(); this.hit = [];
-    const rows = [['spot', 'Break', b.name], ['size', 'Swell', `${SIZE_NAMES[cfg.size]}, ${b.sizes[cfg.size]} m`], ['dir', 'Direction', { natural: b.both ? 'Both ways' : 'Natural ' + (b.dir < 0 ? 'left' : 'right'), left: 'Lefts', right: 'Rights' }[cfg.dir]], ['assist', 'Help', ASSIST_NAMES[cfg.assist]], ['stance', 'Stance', cfg.stance === 'goofy' ? 'Goofy' : 'Regular'], ['comfort', 'Comfort vignette', cfg.comfort ? 'On' : 'Off'], ['tumble', 'Wipeouts', cfg.tumble ? 'Full spin' : 'Softer'], ['skin', 'Skin tone', String(cfg.skin + 1)], ['surfer', 'Surfer', cfg.surfer === 'female' ? 'Female' : 'Male'], ['dye', b.cold ? 'Wetsuit' : 'Suit', DYES[cfg.dye].name]];
+    const rows = [['spot', 'Break', b.name], ['size', 'Swell', `${SIZE_NAMES[cfg.size]}, ${face(b.sizes[cfg.size]).m} m / ${face(b.sizes[cfg.size]).ft} ft`], ['dir', 'Direction', { natural: b.both ? 'Both ways' : 'Natural ' + (b.dir < 0 ? 'left' : 'right'), left: 'Lefts', right: 'Rights' }[cfg.dir]], ['assist', 'Help', ASSIST_NAMES[cfg.assist]], ['stance', 'Stance', cfg.stance === 'goofy' ? 'Goofy' : 'Regular'], ['comfort', 'Comfort vignette', cfg.comfort ? 'On' : 'Off'], ['tumble', 'Wipeouts', cfg.tumble ? 'Full spin' : 'Softer'], ['skin', 'Skin tone', String(cfg.skin + 1)], ['surfer', 'Surfer', cfg.surfer === 'female' ? 'Female' : 'Male'], ['dye', b.cold ? 'Wetsuit' : 'Suit', DYES[cfg.dye].name]];
     const names={time:'Light',clouds:'Clouds',wind:'Wind',start:'Takeoff',steer:'Steering'};
     for(const k of Object.keys(names))rows.push([k,names[k],label(k,cfg[k])]);
     rows.push(['crowd','Boats',cfg.crowd?'On':'Off'],['tips','Tips',cfg.tips?'On':'Off']);

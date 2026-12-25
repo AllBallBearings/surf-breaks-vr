@@ -1,4 +1,4 @@
-import { BREAKS, ASSIST_NAMES, SIZE_NAMES } from './breaks.js';
+import { face, sizesAt, BREAKS, ASSIST_NAMES, SIZE_NAMES } from './breaks.js';
 import { options, label } from './conditions.js';
 import { DYES } from './suits.js';
 const $=q=>document.querySelector(q);
@@ -36,7 +36,7 @@ export function menu(cfg,change){
   function row(key,values){
     $('#o-'+key).replaceChildren(...values.map(([v,t,sub])=>button(t,()=>change(key,v),cfg[key]===v,sub)));
   }
-  row('size',SIZE_NAMES.map((v,i)=>[i,v,b.sizes[i]+' m']));
+  row('size',sizesAt(b).map(i=>[i,SIZE_NAMES[i],face(b.sizes[i]).m+' m · '+face(b.sizes[i]).ft+' ft']));
   row('start',Object.entries(options.start));
   function swatches(key,colors,names){
     row(key,colors.map((c,i)=>[i,'']));

@@ -1,5 +1,5 @@
 // Headless surfer: checks that every break, size and direction can be caught and ridden.
-import fs from 'fs'; import { setTable, Waves, Surfer } from '../js/sim.js'; import { BREAKS } from '../js/breaks.js';
+import fs from 'fs'; import { setTable, Waves, Surfer } from '../js/sim.js'; import { BREAKS, sizesAt } from '../js/breaks.js';
 setTable(fs.readFileSync(new URL('../assets/wave.bin', import.meta.url)).buffer.slice(0)); let TRIM = () => 0; const HOLD = process.argv.includes('-hold'), V = process.argv.includes('-v');
 export function ride(key, size, dir, assist, leanF = () => 0, dt = 1 / 144, log = V) {
   const W = new Waves(key, size, dir), S = new Surfer(W, assist); let out = 'timeout', t = 0, seen = '', res = {};
@@ -14,4 +14,4 @@ export function ride(key, size, dir, assist, leanF = () => 0, dt = 1 / 144, log 
 }
 if (V) console.log(ride(process.argv[3] || 'teahupoo', +(process.argv[4] || 1), 'natural', 0));
 else if (process.argv.includes('-lean')) for (const k in BREAKS) for (const a of [0, 1, 2]) { const o = { carve: t => Math.sin(t * 1.6), beach: t => (t > 1 ? 1 : 0), lip: t => (t > 1 ? -1 : 0), snaps: t => (t % 3 < .8 ? 1 : t % 3 < 1.7 ? -1 : 0) }, T = { drive: t => (t > 2 ? 1 : 0), stall: t => (t > 3 && t < 7 ? -1 : 0) }; for (const n in T) { TRIM = T[n]; const r = ride(k, 1, 'left', a); console.log(k, a, n, r.out, r.t, 'barrel', r.barrel, r.kmh, r.range); } TRIM = () => 0; for (const n in o) { const r = ride(k, 1, 'left', a, o[n]); console.log(k, a, n, r.out, r.t, 'barrel', r.barrel, r.kmh, r.range); } }
-else for (const k in BREAKS) for (const s of [0, 1, 2]) for (const d of ['left', 'right']) for (const a of [0, 1, 2]) { const r = ride(k, s, d, a); console.log(k, s, d, a, r.out, r.t, 'barrel', r.barrel, r.kmh + 'km/h', 'z', r.z); }
+else for (const k in BREAKS) for (const s of sizesAt(BREAKS[k])) for (const d of ['left', 'right']) for (const a of [0, 1, 2]) { const r = ride(k, s, d, a); console.log(k, s, d, a, r.out, r.t, 'barrel', r.barrel, r.kmh + 'km/h', 'z', r.z); }

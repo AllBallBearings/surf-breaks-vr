@@ -4,7 +4,7 @@ import { BANDS, options } from './conditions.js';
 import { Sunlight } from './sun.js';
 import * as THREE from 'three';
 import { NW, setTable, Waves, Surfer, clamp, ss, mix } from './sim.js';
-import { BREAKS } from './breaks.js';
+import { face, sizesAt, BREAKS } from './breaks.js';
 import { Ocean, waveTextures } from './ocean.js';
 import { LipSpray, WaveSpray, SimSpray, Splash, simTextures } from './spray.js';
 import { Foam } from './foam.js';
@@ -20,7 +20,7 @@ const $ = q => document.querySelector(q), V3 = (x = 0, y = 0, z = 0) => new THRE
 const defaults = { spot: 'teahupoo', size: 1, dir: 'natural', assist: 0, stance: 'regular', comfort: true, tumble: false, tips: true, surfer: 'male', skin: 1, dye: 0, sharp: 1,
   time:'day', clouds:'scattered', wind:'offshore', crowd:true, start:'lineup', steer:'blend' };
 export const cfg = {...defaults};
-const choices = { spot:Object.keys(BREAKS), size:[0,1,2],dir:['natural','left','right'],assist:[0,1,2],
+const choices = { spot:Object.keys(BREAKS), size:[0,1,2,3],dir:['natural','left','right'],assist:[0,1,2],
   stance:['regular','goofy'],surfer:['male','female'],skin:SKINS.map((_,i)=>i),dye:DYES.map((_,i)=>i),sharp:[0,1],
   ...Object.fromEntries(Object.entries(options).map(([k,v])=>[k,Object.keys(v)])) };
 let saved={};
@@ -30,6 +30,7 @@ for (const [k,d] of Object.entries(defaults)) {
   const v=typeof d==='number' ? Number(raw) : typeof d==='boolean' && typeof raw==='string' ? !['0','false','off'].includes(raw) : raw;
   if ((choices[k] || [true,false]).includes(v)) cfg[k]=v;
 }
+const fitSize = () => { if (!BREAKS[cfg.spot].sizes[cfg.size]) cfg.size = 0; }; fitSize(); // not every break has a small day
 const saveCfg = () => { try { localStorage.setItem('surf-breaks', JSON.stringify(cfg)); } catch { } };
 const ENV = { tahiti: { az: -98, el: 36, sun: [3.45, 3.12, 2.48], hor: [.94, 1.05, 1.27], zen: [.15, .30, .64], haze: 0 }, oahu: { az: 80, el: 21, sun: [3.65, 3.02, 2.05], hor: [1.10, 1.13, 1.24], zen: [.15, .29, .60], haze: .04 } };
 // The outer coasts share the O'ahu sky: a low winter sun over the surfer's right shoulder, which is south at Nazare and Mavericks and west at Jaws.
@@ -110,7 +111,7 @@ async function setup() {
   lineup();
 }
 function lineup() { W = new Waves(cfg.spot, cfg.size, cfg.dir, cfg.wind);
-  const b=W.b,worse=[.75,1,1.3][cfg.size];
+  const b=W.b,worse=[.75,1,1.3,.5][cfg.size];
   U.uTint.value.set(...b.tint);U.uSilt.value.set(...b.mud,Math.min(.6,b.silt[0]*worse));U.uSiltIn.value.set(Math.min(.92,b.silt[1]*worse),b.silt[2]);
   U.uFroth.value=clamp((W.H-4)/13*b.churn,0,1);
   W.chop.forEach((v,i)=>U.uChop.value[i].set(...v));
@@ -168,7 +169,7 @@ function onEvent(e) {
   if (k === 'wipe') {
     if (!S.ride && !auto) {
       const w0 = S.wave || W.nearest(S.pos[0]);
-      flow.res = [/falls/i.test(a) ? 'Over the falls' : 'Caught inside', [[w0.H.toFixed(1) + ' m', 'set wave'], [Math.round(W.c * 3.6) + ' km/h', 'swell speed'], [W.b.depth.toFixed(1) + ' m', 'reef depth'], ['0', 'score']], a];
+      flow.res = [/falls/i.test(a) ? 'Over the falls' : 'Caught inside', [[face(w0.H).m + ' m', 'set wave'], [Math.round(W.c * 3.6) + ' km/h', 'swell speed'], [W.b.depth.toFixed(1) + ' m', 'reef depth'], ['0', 'score']], a];
       flow.shown = false;
     } else result(false);
     S.set('wipe'); flow.t = 0; mode = 'wipe'; flow.why = a;
@@ -293,8 +294,8 @@ function menuPick(k) {
 }
 
 function cycle(k) {
-  const list=choices[k];
-  cfg[k]=list?list[(list.indexOf(cfg[k])+1)%list.length]:!cfg[k];
+  const list=k==='size'?sizesAt(BREAKS[cfg.spot]):choices[k];
+  cfg[k]=list?list[(list.indexOf(cfg[k])+1)%list.length]:!cfg[k];fitSize();
 }
 const intro = () => { if(!auto&&flow.easy){say(W.b.name,'Assisted takeoff · Look down the line',2.5);return;}
   if (!auto) say(W.b.name, isXR() ? 'Paddle out toward a set wave · Push down to duck dive, or sweep opposite hands to spin and catch it.' : K('Hold W to paddle toward a wave · C duck dives under breaking lips · A / D spins to catch it.', 'Hold Paddle to charge out · Tap Duck under breaking waves · Slide to spin.'), 6.5); };
@@ -529,7 +530,7 @@ function coach() {
   const ta = (S.pos[0] - w.x - w.H * .5) / W.c, facingShore = S.h[0] > .42, vr = isXR(), pHere = W.phase(w, S.z);
   if (ta < 16 && ta > 9 && !flow.told['s' + w.id]) {
     flow.told['s' + w.id] = 1;
-    say(`${w.H.toFixed(1)} m set on the horizon`, facingShore ? 'Get ready to paddle in' : (vr ? 'Paddle out to meet it, or sweep opposite hands to spin around' : K('Hold W to charge out, or A / D to spin around', 'Paddle out or slide to spin')), 3.2);
+    say(`${face(w.H).m} m (${face(w.H).ft} ft) set on the horizon`, facingShore ? 'Get ready to paddle in' : (vr ? 'Paddle out to meet it, or sweep opposite hands to spin around' : K('Hold W to charge out, or A / D to spin around', 'Paddle out or slide to spin')), 3.2);
   }
   if (ta < 3.0 && ta > .4 && !facingShore && !S.duckT && pHere > .36 && !flow.told['d' + w.id]) {
     flow.told['d' + w.id] = 1;
@@ -574,7 +575,7 @@ function buildUI() {
     const active=document.activeElement;
     const id=active?.id||active?.parentElement?.id;
     const index=active?.parentElement?Array.from(active.parentElement.children).indexOf(active):-1;
-    cfg[k]=v;saveCfg();buildUI();
+    cfg[k]=v;fitSize();saveCfg();buildUI();
     const el=document.getElementById(id);
     (el?.matches('select,button')?el:el?.children[index])?.focus({preventScroll:true});
     if(['spot','time','clouds','wind','size','dir','crowd'].includes(k))setup().catch(loadError);

@@ -52,7 +52,7 @@ export class Waves {
         const targetZt = ready ? .85 : ledgeZt;
         w.zt += (targetZt - w.zt) * Math.min(1, dt * 2.8);
         w.zb = sz - w.dir * (w.zt * w.H + w.vp * Math.max(0, ta)); w.z0 = w.zb + w.dir * w.H * .9; if (ta < .02) w.locked = true;
-      } else w.zb += w.dir * w.vp * dt;
+      } else { w.zb += w.dir * w.vp * dt; w.z0 += w.dir * w.vp * dt * .85; } // the peak of a wedge runs along with the lip, so the wave keeps its size under you
       minx = Math.min(minx, w.x);
     }
     for (const w of this.list) if (w.x > this.xEnd * 1.58) { this.n++; const lull = this.n % 3 === 0 ? this.spacing * .8 : 0; Object.assign(w, this.make(Math.min(minx - this.spacing, -560) - lull, this.n)); minx = w.x; }
@@ -252,7 +252,8 @@ export class Surfer {
       // --- rails. A held lean carves for as long as you hold it; let go and the board settles back onto a trim line
       let down = -dir * this.lean; const edge = s.p > (auto ? .37 : .44) && w.hollow > .5, near = ss(edge ? .37 : .02, edge ? .20 : -.22, s.xi); if (auto) down = Math.max(down, -1 + 1.9 * near); // guided: never up into the falls
       const W1 = ss(.06, .55, Math.abs(down)), tz = nrm(s.TZ), q = Math.max(3, -dot(tx, [u[0] - c, u[1], 0]));
-      const xt = clamp(mix(mix(.40, .58, ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, brake * .3) + down * .46 + drive * .10, edge ? .20 : -.12, .98);
+      const low = mix(.12, .06, ss(.7, 1, w.hollow)) * ss(9, 17, H) * (1 - ss(0, .5, down)); // on a giant you ride near the bottom, with the whole wall standing over you. A turn down the face starts from higher up, or it runs out onto the flat. Slabs are steep so low down that half of this is the limit
+      const xt = clamp(mix(mix(.40 + low, Math.max(.58, .40 + low), ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, brake * .3) + down * .46 + drive * .10, edge ? .20 : -.12, .98);
       const cx = q + clamp((xt - s.xi) * H * 1.9, -13, 12), cz = dir * mix(Math.max(W.b.vp * 1.05, vz * .9), Math.max(vz, W.b.vp * .4), brake);
       const trimH = nrm([tx[0] * cx + tz[0] * cz, tx[1] * cx + tz[1] * cz, tx[2] * cx + tz[2] * cz]), line = [tz[0] * dir, tz[1] * dir, tz[2] * dir];
       // lean picks an angle on the wave: down points you at the beach, up points you at the lip. Keep the down lean on where the shoulder is open
@@ -283,7 +284,7 @@ export class Surfer {
       if (this.barrel) { R.barrel += dt; R.cur += dt; R.deep = Math.max(R.deep, -zeta); R.score += dt * 120 * (1 + Math.max(0, -zeta)); }
       if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); if (w.spit > 3) w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
       // Recognize classic surf maneuvers when carving cleanly outside the barrel
-      const back = this.cut > .3 && s.p < .60 && sp > 4 && h[0] > 0 && dot(h, line) < -.34, fresh = back && !this.wasBack; this.wasBack = back; // pointing back at the pocket
+      const back = this.cut > .3 && s.p < .60 && sp > 4 && h[0] > 0 && h[2] * dir < -.42 * Math.hypot(h[0], h[2]), fresh = back && !this.wasBack; this.wasBack = back; // pointing back at the pocket by the compass, however steep the face
       if (!this.barrel && R.t > .9 && (fresh || this.moveCd <= 0 && sp > 6.5)) {
         let mv = null;
         if (fresh) {
