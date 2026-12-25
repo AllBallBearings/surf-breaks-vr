@@ -2,10 +2,11 @@
 // scrub, broadleaf canopy, and coconut palms with flexible feathered fronds.
 import * as THREE from 'three';
 
-export function coast(U,tahiti) {
-  let seed=tahiti?399:422;
+// Everything the near coasts share: seeded random numbers, a vertex list, plants, rocks, one material, and nine sectors to cull.
+// Kinds: 0 sand, 1 trunk, 2 rock, 3 and up painted foliage. Below zero is land: -1 cliff, -2 ground, -3 masonry.
+export function kit(U,seed,arc) {
   const r=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const {sin,cos,PI}=Math, arc=tahiti?1.52:1.38, width=tahiti?12:27;
+  const {sin,cos,PI}=Math;
   const pos=[],rgb=[],attr=[],ix=[],colors=new Map();
   function vertex(x,y,z,color,shade,kind=0,u=0,v=0,flex=0) {
     if(!colors.has(color))colors.set(color,new THREE.Color(color));
@@ -15,6 +16,158 @@ export function coast(U,tahiti) {
     return pos.length/3-1;
   }
   const quad=(a,b,c,d)=>ix.push(a,b,c,a,c,d);
+  // Varying layback and azimuth give the tiers depth, including when viewed
+  // from the side. UVs address one of sixteen individually painted crowns.
+  function crownAt(x,z,a,y,w,h,tile,exposure){
+    const dir=a+r()*.95-.47;
+    const skew=r()*.24-.12;
+    for(let j=0;j<2;j++)for(let side=0;side<=1;side++){
+      const v=w*(side-.5+skew*j);
+      const id=vertex(x-v*sin(dir)-j*.12*h,y+j*h,z+v*cos(dir),
+        ['#b9d5b8','#b8d8bd','#b9ceb3','#c9d6be'][tile%4],exposure*(.37+.72*j),3+tile,side,j,.32*j);
+      if(j&&side)quad(id-3,id-2,id,id-1);
+    }
+  }
+  // Tilted, split basalt ledges. Match the underside into the sand, letting
+  // low, wet satellite rocks break through the shore wash.
+  function rock(x,z,radius,h,cols=['#494440','#343037','#51483e','#393633']) {
+    const az=r()*6.28,tip=r()-.55,slim=.48+.48*r();
+    const col=cols[Math.floor(r()*4)];
+    const sides=9,shape=Array.from({length:sides},()=>.72+.44*r());
+    const top=vertex(x,h*.97,z,col,.95,2);
+    for(let j=0;j<4;j++){
+      for(let k=0;k<sides;k++){
+        const a=2*PI*k/sides;
+        const d=radius*shape[k]*[1,.97,.75,.46][j]*(.82+.28*r());
+        const v=d*sin(a),u=d*cos(a)*slim;
+        const id=vertex(x+v*cos(az)+u*sin(az),h*([-.5,.17,.68,.92][j]+.24*(r()-.5)+tip*v/radius),
+          z+u*cos(az)-v*sin(az),col,.41+.18*j+.26*r(),2);
+        const last=k===0?id+sides-1:id-1;
+        if(j)quad(last-sides,id-sides,id,last);
+        if(j===3)ix.push(id,top,last);
+      }
+    }
+  }
+  function build() {
+  const geo=new THREE.BufferGeometry();
+
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+  geo.setAttribute('info',new THREE.Float32BufferAttribute(attr,4));
+  const material=new THREE.ShaderMaterial({
+    side:THREE.DoubleSide,vertexColors:true,uniforms:U,alphaToCoverage:true, // smooth leaf edges through the multisampled frame
+    vertexShader:`
+      uniform float uT;uniform vec4 uWind;
+      attribute vec4 info;varying vec3 c,p,data;
+      void main(){
+        p=position;c=color;data=info.xyz;
+        p.xz+=uWind.xy*info.w*(.073+.043*sin(uT*2.15+p.z*.3+p.x*.31));
+        p.y+=info.w*.09*sin(uT*3.3+p.x+p.z);
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      uniform vec3 uSunCol,uHor,uZen,uSunDir;uniform sampler2D tN,tGrove,tWW,tLace;
+      uniform float uT;
+      varying vec3 c,p,data;
+      void main(){
+        vec3 V=cameraPosition-p;
+        float D=length(V),edge=1.;V/=D;
+        vec3 N=normalize(cross(dFdx(p),dFdy(p)));
+        vec3 amb=mix(uHor,uZen,.45),col=c;
+        float nl=max(0.,dot(N,uSunDir));
+        if(data.x>2.5){
+          float tile=floor(data.x-2.5);
+          vec2 coord=clamp(data.yz,.009,.991);
+          vec2 uv=(vec2(mod(tile,4.),3.-floor(tile*.25))+coord)*.25;
+          vec4 t=texture2D(tGrove,uv);
+          edge=(t.a-(tile<4.?.30:.43))/max(fwidth(t.a),.001)+.5;
+          if(edge<=0.)discard;
+          float light=tile<4.?.20+.46*abs(dot(N,uSunDir)):.26+.39*coord.y;
+          light*=.86+.27*sin(p.z*.47+p.x*.64);
+          col*=t.rgb*(.59*amb+light*uSunCol*.60);
+        }else{
+          vec2 q=p.xz+vec2(p.y*.85,p.y);
+          vec3 grain=texture2D(tN,q*.23).xyz;
+          vec4 coarse=texture2D(tWW,q*.053);
+          float flecks=texture2D(tLace,q*.31).g;
+          if(data.x<-.5){
+            vec3 n=normalize(N+vec3(grain.xy-.5,coarse.x-.5)*(data.x>-1.5?.75:.3));
+            float facet=max(0.,dot(n,uSunDir)),up=max(n.y,0.);
+            if(data.x>-1.5){
+              // Beds dip gently along the shore. Runnels and stains fall across them.
+              float along=p.x*uSunDir.z-p.z*uSunDir.x,lie=p.y+.05*along+2.6*coarse.b;
+              float bed=texture2D(tLace,vec2(lie*.047,along*.0021)).r,stain=texture2D(tLace,vec2(along*.013,p.y*.021)+.31).g,moss=smoothstep(.45,.75,texture2D(tWW,vec2(along*.017,p.y*.03)).b+.4*up);
+              col*=(.66+.44*bed+.14*stain)*(.72+.56*grain.x);col=mix(col,vec3(.055,.075,.022),.34*moss*smoothstep(5.,14.,p.y));
+              float wet=1.-smoothstep(1.6,6.4,p.y+3.*coarse.b);
+              col*=1.-.60*wet;
+              col*=amb*(.40+.42*up)+uSunCol*(.09+.36*facet);
+              float surge=1.1+.9*sin(p.z*.043+uT*.41)+.5*sin(p.x*.071-uT*.63);
+              float white=1.-smoothstep(surge*.4,surge+1.5,p.y-1.8*coarse.b);
+              col=mix(col,.62*amb+.24*uSunCol,white*smoothstep(.18,.75,flecks+.5*coarse.b-.12));
+            }else if(data.x>-2.5){
+              col*=.52+.62*coarse.b+.42*flecks+.30*(grain.x-.5);
+              col*=amb*(.24+.36*up)+uSunCol*(.07+.42*facet);
+            }else col*=(.90+.20*grain.x)*(amb*(.40+.24*up)+uSunCol*(.04+.44*nl));
+          }else if(data.x<.5){
+            float swash=sin(p.z*.55+p.x*.62+uT*.93)+sin(p.z*.22+p.x*.19-uT);
+            float wet=1.-smoothstep(.26,.71,p.y+.13*coarse.b);
+            // Broken canopy shadows and a narrow berm above the last wash.
+            vec2 proj=p.xz+uSunDir.xz*(3.-p.y)*2.;
+            float cover=texture2D(tLace,proj*.051).r;
+            col*=1.-.54*smoothstep(1.39,2.47,p.y+.87*(cover-.5));
+            col*=.94+.12*grain.y-.18*(1.-smoothstep(.0,.083,abs(p.y+.085*flecks-.62)));
+            float front=p.y-.22-.084*swash-.14*grain.z;
+            float foam=1.-smoothstep(.02,.22,abs(front));
+            col*=.62+.23*coarse.b+.18*grain.x+.34*flecks;
+            col*=amb*.54+uSunCol*(.23+.12*nl);
+            col=mix(col,.4*col+.41*uHor,wet*.68);
+            col=mix(col,(.74*amb+.34*uSunCol),foam*(.24+.72*flecks));
+          }else if(data.x<1.5){
+            float ring=smoothstep(.12,.28,fract(p.y*4.+.36*coarse.z));
+            col*=amb*.53+uSunCol*(.082+.34*nl);
+            col*=.38+.52*ring+.42*grain.x;
+          }else{
+            float wet=1.-smoothstep(.21,.62,p.y+.22*grain.y);
+            vec3 n=normalize(N+vec3(grain.xy-.5,coarse.x-.5)*.65);
+            float facet=max(0.,dot(n,uSunDir));
+            col*=amb*(.21+.48*max(n.y,0.))+uSunCol*(.08+.45*facet);
+            col*=.28+.94*coarse.a+.74*flecks+.37*(grain.x-.5);
+            col*=1.-.53*wet;
+            col+=wet*uHor*pow(1.-abs(dot(V,n)),4.)*.28;
+            col+=uSunCol*wet*.33*pow(max(0.,dot(reflect(-V,n),uSunDir)),36.);
+            col+=.34*amb*(1.-smoothstep(.03,.16,abs(p.y-.15*grain.z)))*flecks;
+          }
+        }
+        float fog=1.-exp(-D*.00031);
+        gl_FragColor=vec4(mix(col,uHor*.81,fog),min(edge,1.));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  // Share attribute buffers but cull unseen headlands in both eyes.
+  const group=new THREE.Group(),groups=Array.from({length:9},()=>[]);
+  for(let i=0;i<ix.length;i+=3){
+    const k=ix[i]*3,angle=Math.atan2(pos[k+2],pos[k]);
+    const bin=THREE.MathUtils.clamp(Math.floor((angle/arc+1)*4.5),0,8);
+    groups[bin].push(ix[i],ix[i+1],ix[i+2]);
+  }
+  const v=new THREE.Vector3();
+  for(const ids of groups){
+    const g=new THREE.BufferGeometry(), bounds=new THREE.Box3();
+    for(const [k,buffer] of Object.entries(geo.attributes))g.setAttribute(k,buffer);
+    g.setIndex(ids);
+    for(const j of ids)bounds.expandByPoint(v.fromBufferAttribute(geo.attributes.position,j));
+    g.boundingSphere=bounds.expandByScalar(2).getBoundingSphere(new THREE.Sphere());
+    group.add(new THREE.Mesh(g,material));
+  }
+  return group;
+  }
+  return {r,vertex,quad,crownAt,rock,build};
+}
+
+export function coast(U,tahiti) {
+  const {sin,cos,PI}=Math, arc=tahiti?1.52:1.38, width=tahiti?12:27;
+  const {r,vertex,quad,crownAt,rock,build}=kit(U,tahiti?399:422,arc);
   const point=(angle,offset)=>{
     const radius=(tahiti?443:372)+26*sin(angle*4)+13*sin(angle*11.4)+
       3*cos(angle*38)+1.35*sin(angle*76)+offset;
@@ -37,22 +190,11 @@ export function coast(U,tahiti) {
     last=row;
   }
 
+  const crown=(a,offset,...rest)=>crownAt(...point(a,offset),a,...rest);
   // Anchor the broadleaf tiers with a darker, overlapping band of thicket.
   for(let i=0;i<310;i++){
     const a=(2*i/309-1)*arc;
     crown(a,width+17,1,14+r()*9,8+r()*6,6+i%6,.48);
-  }
-  // Varying layback and azimuth give the tiers depth, including when viewed
-  // from the side. UVs address one of sixteen individually painted crowns.
-  function crown(a,offset,y,w,h,tile,exposure){
-    const [x,z]=point(a,offset),dir=a+r()*.95-.47;
-    const skew=r()*.24-.12;
-    for(let j=0;j<2;j++)for(let side=0;side<=1;side++){
-      const v=w*(side-.5+skew*j);
-      const id=vertex(x-v*sin(dir)-j*.12*h,y+j*h,z+v*cos(dir),
-        ['#b9d5b8','#b8d8bd','#b9ceb3','#c9d6be'][tile%4],exposure*(.37+.72*j),3+tile,side,j,.32*j);
-      if(j&&side)quad(id-3,id-2,id,id-1);
-    }
   }
   for(let k=0;k<3;k++){
     const n=[230,340,540][k];
@@ -107,26 +249,6 @@ export function coast(U,tahiti) {
     }
   }
 
-  // Tilted, split basalt ledges. Match the underside into the sand, letting
-  // low, wet satellite rocks break through the shore wash.
-  function rock(x,z,radius,h) {
-    const az=r()*6.28,tip=r()-.55,slim=.48+.48*r();
-    const col=['#494440','#343037','#51483e','#393633'][Math.floor(r()*4)];
-    const sides=9,shape=Array.from({length:sides},()=>.72+.44*r());
-    const top=vertex(x,h*.97,z,col,.95,2);
-    for(let j=0;j<4;j++){
-      for(let k=0;k<sides;k++){
-        const a=2*PI*k/sides;
-        const d=radius*shape[k]*[1,.97,.75,.46][j]*(.82+.28*r());
-        const v=d*sin(a),u=d*cos(a)*slim;
-        const id=vertex(x+v*cos(az)+u*sin(az),h*([-.5,.17,.68,.92][j]+.24*(r()-.5)+tip*v/radius),
-          z+u*cos(az)-v*sin(az),col,.41+.18*j+.26*r(),2);
-        const last=k===0?id+sides-1:id-1;
-        if(j)quad(last-sides,id-sides,id,last);
-        if(j===3)ix.push(id,top,last);
-      }
-    }
-  }
   for(let i=0;i<155;i++){
     const a=arc*((i+r())/155*2-1);
     if(!tahiti && sin(18*a)+.62*cos(31*a)<.64)continue;
@@ -138,98 +260,5 @@ export function coast(U,tahiti) {
     }
   }
 
-  const geo=new THREE.BufferGeometry();
-
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
-  geo.setAttribute('info',new THREE.Float32BufferAttribute(attr,4));
-  const material=new THREE.ShaderMaterial({
-    side:THREE.DoubleSide,vertexColors:true,uniforms:U,alphaToCoverage:true, // smooth leaf edges through the multisampled frame
-    vertexShader:`
-      uniform float uT;uniform vec4 uWind;
-      attribute vec4 info;varying vec3 c,p,data;
-      void main(){
-        p=position;c=color;data=info.xyz;
-        p.xz+=uWind.xy*info.w*(.073+.043*sin(uT*2.15+p.z*.3+p.x*.31));
-        p.y+=info.w*.09*sin(uT*3.3+p.x+p.z);
-        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-      }`,
-    fragmentShader:`
-      uniform vec3 uSunCol,uHor,uZen,uSunDir;uniform sampler2D tN,tGrove,tWW,tLace;
-      uniform float uT;
-      varying vec3 c,p,data;
-      void main(){
-        vec3 V=cameraPosition-p;
-        float D=length(V),edge=1.;V/=D;
-        vec3 N=normalize(cross(dFdx(p),dFdy(p)));
-        vec3 amb=mix(uHor,uZen,.45),col=c;
-        float nl=max(0.,dot(N,uSunDir));
-        if(data.x>2.5){
-          float tile=floor(data.x-2.5);
-          vec2 coord=clamp(data.yz,.009,.991);
-          vec2 uv=(vec2(mod(tile,4.),3.-floor(tile*.25))+coord)*.25;
-          vec4 t=texture2D(tGrove,uv);
-          edge=(t.a-(tile<4.?.30:.43))/max(fwidth(t.a),.001)+.5;
-          if(edge<=0.)discard;
-          float light=tile<4.?.20+.46*abs(dot(N,uSunDir)):.26+.39*coord.y;
-          light*=.86+.27*sin(p.z*.47+p.x*.64);
-          col*=t.rgb*(.59*amb+light*uSunCol*.60);
-        }else{
-          vec2 q=p.xz+vec2(p.y*.85,p.y);
-          vec3 grain=texture2D(tN,q*.23).xyz;
-          vec4 coarse=texture2D(tWW,q*.053);
-          float flecks=texture2D(tLace,q*.31).g;
-          if(data.x<.5){
-            float swash=sin(p.z*.55+p.x*.62+uT*.93)+sin(p.z*.22+p.x*.19-uT);
-            float wet=1.-smoothstep(.26,.71,p.y+.13*coarse.b);
-            // Broken canopy shadows and a narrow berm above the last wash.
-            vec2 proj=p.xz+uSunDir.xz*(3.-p.y)*2.;
-            float cover=texture2D(tLace,proj*.051).r;
-            col*=1.-.54*smoothstep(1.39,2.47,p.y+.87*(cover-.5));
-            col*=.94+.12*grain.y-.18*(1.-smoothstep(.0,.083,abs(p.y+.085*flecks-.62)));
-            float front=p.y-.22-.084*swash-.14*grain.z;
-            float foam=1.-smoothstep(.02,.22,abs(front));
-            col*=.62+.23*coarse.b+.18*grain.x+.34*flecks;
-            col*=amb*.54+uSunCol*(.23+.12*nl);
-            col=mix(col,.4*col+.41*uHor,wet*.68);
-            col=mix(col,(.74*amb+.34*uSunCol),foam*(.24+.72*flecks));
-          }else if(data.x<1.5){
-            float ring=smoothstep(.12,.28,fract(p.y*4.+.36*coarse.z));
-            col*=amb*.53+uSunCol*(.082+.34*nl);
-            col*=.38+.52*ring+.42*grain.x;
-          }else{
-            float wet=1.-smoothstep(.21,.62,p.y+.22*grain.y);
-            vec3 n=normalize(N+vec3(grain.xy-.5,coarse.x-.5)*.65);
-            float facet=max(0.,dot(n,uSunDir));
-            col*=amb*(.21+.48*max(n.y,0.))+uSunCol*(.08+.45*facet);
-            col*=.28+.94*coarse.a+.74*flecks+.37*(grain.x-.5);
-            col*=1.-.53*wet;
-            col+=wet*uHor*pow(1.-abs(dot(V,n)),4.)*.28;
-            col+=uSunCol*wet*.33*pow(max(0.,dot(reflect(-V,n),uSunDir)),36.);
-            col+=.34*amb*(1.-smoothstep(.03,.16,abs(p.y-.15*grain.z)))*flecks;
-          }
-        }
-        float fog=1.-exp(-D*.00031);
-        gl_FragColor=vec4(mix(col,uHor*.81,fog),min(edge,1.));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
-  // Share attribute buffers but cull unseen headlands in both eyes.
-  const group=new THREE.Group(),groups=Array.from({length:9},()=>[]);
-  for(let i=0;i<ix.length;i+=3){
-    const k=ix[i]*3,angle=Math.atan2(pos[k+2],pos[k]);
-    const bin=THREE.MathUtils.clamp(Math.floor((angle/arc+1)*4.5),0,8);
-    groups[bin].push(ix[i],ix[i+1],ix[i+2]);
-  }
-  const v=new THREE.Vector3();
-  for(const ids of groups){
-    const g=new THREE.BufferGeometry(), bounds=new THREE.Box3();
-    for(const [k,buffer] of Object.entries(geo.attributes))g.setAttribute(k,buffer);
-    g.setIndex(ids);
-    for(const j of ids)bounds.expandByPoint(v.fromBufferAttribute(geo.attributes.position,j));
-    g.boundingSphere=bounds.expandByScalar(2).getBoundingSphere(new THREE.Sphere());
-    group.add(new THREE.Mesh(g,material));
-  }
-  return group;
+  return build();
 }

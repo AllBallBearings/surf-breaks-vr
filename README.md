@@ -1,6 +1,6 @@
 # Surf Breaks VR
 
-First-person big-wave surfing in WebXR and three.js, with no build step. Ride Teahupo'o, Pipeline, Waimea Bay or Sunset Beach. The environments are artistic interpretations of the breaks.
+First-person big-wave surfing in WebXR and three.js, with no build step. Ride Teahupo'o, Pipeline, Waimea Bay, Sunset Beach, Nazaré, Jaws or Mavericks. The environments are artistic interpretations of the breaks.
 
 ## First session
 
@@ -8,7 +8,7 @@ For a tour, choose **Teahupo'o**, **Heavy**, **Golden hour**, **Scattered** and 
 
 For your own ride, select **Assisted** takeoff, **Guided** assistance and **Play on screen** or **Surf in VR**. Assisted takeoff paddles into the first wave and stands you up. You take over the line, turns and speed. Manual takeoff starts in the lineup facing out to sea.
 
-Use the arrows by the break name to change locations. **Session** controls the swell, lighting, wind, boats and takeoff. **Surfer** sets direction, steering, assistance, stance, comfort, headset resolution, wipeouts and skin tone. The browser stores your choices locally.
+Use the arrows by the break name to change locations. **Session** controls the swell, lighting, wind, boats and takeoff. **Surfer** picks a male or female surfer, skin tone and suit color, and sets direction, steering, assistance, stance, comfort, headset resolution and wipeouts. Everyone wears a wetsuit in the cold water at Nazaré and Mavericks. Elsewhere it's boardshorts or a two-piece swimsuit. The browser stores your choices locally.
 
 ## Running the game
 
@@ -31,27 +31,31 @@ For local desktop testing, run `python3 -m http.server 3000` here and open http:
 | Fine rail or trim input | Small stick movements | Hold Shift with a direction |
 | Look around | Turn your head | Drag, Q / E for side glances, R for behind |
 | Recenter | Click a stick | F or double-click |
+| Stay inside after a ride | Pull a stick back once you sit down | S |
+| Paddle back out after a ride | Paddle, or wait about 8 seconds | W, or wait about 8 seconds |
 | Surface after a wipeout | Paddle, A / X to skip | Hold W, Space to skip |
 | Menu | B / Y pauses, point and select, Paddle out restarts | Esc leaves |
 
 **Stick only** steering ignores weight shifts, arm tilt and hand drag. It keeps head tracking and hand animation. For seated play, use it with Assisted takeoff. Clear space around you before swinging your arms. Use the softer wipeouts and comfort vignette while getting familiar with the ride. Full spin rotates your view during falls. Stop if you feel uncomfortable.
+
+When a ride ends, the surfer relaxes, squats and sits down on the board. If the ride ended close to the reef, the rest is short and there is no option to stay. On screen, look straight down to see your own head and shoulders.
 
 On touch screens, slide the left pad to vary rail pressure. Use the right buttons for paddling, duck diving, standing, driving, tucking and stalling. Drag the water to look around. With a standard desktop gamepad, use the left stick for carving and trim, right stick to look, right trigger to paddle/drive, left trigger to duck dive/stall, bottom face button to stand and right face button to tuck.
 
 ## Tuning and tests
 
 - `js/breaks.js` defines the size, reef depth, natural direction and section timing at each break.
-- `js/conditions.js` holds the directional spectra, wind presets and light settings. `js/sun.js` handles the environment map. `js/coast.js` builds the near beach.
-- `js/sim.js` and `js/glsl.js` share the surface coefficients. The cross-sections come from `tools/bake-wave.mjs`. `js/foam.js` evolves foam on the GPU and `js/spray.js` handles plume, spray and droplet motion. `js/body.js` and `js/rider.js` solve poses and deck contact.
-- `node tools/test-session.mjs` asserts 96 assisted drops and input behavior. `node tools/test-ride.mjs` reports the outcome of 72 longer rides with varied assistance and wave seeds. Wipeouts are possible. Use `node tools/test-ride.mjs -lean` for carving and stall diagnostics.
-- Example URL options include `?spot=teahupoo&size=1&dir=left&assist=0&start=drop&wind=offshore&time=gold&clouds=scattered&crowd=1&steer=stick`. Time accepts dawn, day or gold. Cloud cover accepts clear, scattered or squall. Wind accepts glass, offshore, trade or onshore.
-- The baked assets are included. To regenerate the extra skies run `sh tools/bake-skies.sh` with GCC, OpenMP and ImageMagick installed. The original bake sequence is bake.c, bake-reef.c (0–3), bake-foam.c, bake.py, bake-board.py and bake-body.py with MakeHuman data. bake-fluid.c and bake-fluid.py provide the impact simulation and bake-boil.c provides churning foam.
+- `js/conditions.js` holds the directional spectra, wind presets and light settings. `js/sun.js` handles the environment map. `js/coast.js` builds the near beach and the shared plant, rock and cliff material. `js/headland.js` builds the shores at Nazaré, Jaws and Mavericks.
+- `js/sim.js` and `js/glsl.js` share the surface coefficients. The cross-sections come from `tools/bake-wave.mjs`. `js/foam.js` evolves foam on the GPU and `js/spray.js` handles plume, spray and droplet motion. `js/body.js` and `js/rider.js` solve poses and deck contact. `js/suits.js` cuts the swimsuit and wetsuit and lists the colors.
+- `node tools/test-session.mjs` asserts 168 assisted drops and input behavior. `node tools/test-ride.mjs` reports the outcome of 126 longer rides with varied assistance and wave seeds. Wipeouts are possible. `node tools/test-surfers.mjs` checks both body meshes and what each suit covers. Use `node tools/test-ride.mjs -lean` for carving and stall diagnostics.
+- Example URL options include `?spot=teahupoo&size=1&dir=left&assist=0&start=drop&wind=offshore&time=gold&clouds=scattered&crowd=1&steer=stick&surfer=female&dye=2`. Suit colors run from 0 to 7. Time accepts dawn, day or gold. Cloud cover accepts clear, scattered or squall. Wind accepts glass, offshore, trade or onshore.
+- The baked assets are included. To regenerate the extra skies run `sh tools/bake-skies.sh` with GCC, OpenMP and ImageMagick installed. The original bake sequence is bake.c, bake-reef.c (0–5), bake-foam.c, bake.py, bake-board.py and bake-body.py with MakeHuman data. bake-surfers.py makes the second body, heads and hair from the same data, and bake-land.py paints the land behind the three newer breaks. bake-fluid.c and bake-fluid.py provide the impact simulation and bake-boil.c provides churning foam.
 - Quest and Pico browsers load a lighter build of the water, sky reflections and spray automatically (`js/device.js`). Add `?lite=1` to preview it on a computer, or `?lite=0` to turn it off.
 - For slower headsets choose **Smoother** before entering VR. Resolution and spray density also adapt to missed frames. See [the visual assessment and hardware checklist](NOTES.md).
 
 ## Credits
 
-three.js (MIT). MakeHuman base mesh (CC0) with a custom rig, shorts and painted skin. Barlow Condensed Bold Italic by the Barlow Project Authors (SIL Open Font License, included in assets). The game art is procedural.
+three.js (MIT). MakeHuman base mesh and body shapes (CC0) with a custom rig, shorts, suits and painted skin. Barlow Condensed Bold Italic by the Barlow Project Authors (SIL Open Font License, included in assets). The game art is procedural.
 
 ## Rebuilding the ripple, spray and coast assets
 
@@ -63,6 +67,6 @@ The checked-in assets are ready to play. For development, run these commands fro
 | `python3 tools/bake-ripples.py` | Gravity and capillary slopes, compression and displacement, using NumPy |
 | `node tools/bake-film.cjs` | Tileable wet skin surface data |
 | `node tools/bake-grove.cjs` | Palm fronds, trees and beach plants, using the optional Node package `@napi-rs/canvas` |
-| `node tools/test-water.mjs` | Checks the ripple loop, wave table, dispersion and peel direction |
+| `node tools/test-water.mjs` | Checks the ripple loop, wave table, dispersion, peel direction and calm water inside |
 
 See [simulation details and references](NOTES.md#second-pass-using-the-barrel-and-beach-references) for how these fields are used in the game.

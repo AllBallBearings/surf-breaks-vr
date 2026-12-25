@@ -38,12 +38,12 @@ export class Waves {
   }
   make(x, i) {
     const b = this.b, H = this.H * (.92 + .16 * Math.random());
-    return { x, H, setPeak: H / this.H - 1, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .42, fade: 0, hollow: this.hollow, seed: Math.random() * 40, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.4, locked: false, id: i, zEnd: this.zEnd, spit: 99 };
+    return { x, H, setPeak: H / this.H - 1, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .42, fade: 0, hollow: this.hollow, seed: Math.random() * 40, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.4, locked: false, id: i, zEnd: this.zEnd, spit: 99, z0: 0, xe: this.calmX || this.xEnd };
   }
   step(dt, sx, sz, ready, charging = false) {
     this.t += dt; let minx = 0;
     for (const w of this.list) {
-      w.x += this.c * dt; w.S = .42 + .58 * ss(-165, -24, w.x); w.fade = ss(-640, -390, w.x) * (1 - .97 * ss(this.xEnd, this.xEnd * 1.58, w.x)); w.spit += dt;
+      w.x += this.c * dt; w.S = .42 + .58 * ss(-165, -24, w.x); w.fade = ss(-640, -390, w.x) * (1 - .97 * ss(w.xe, w.xe * 1.58, w.x)); w.spit += dt;
       if (!w.locked) {
         // Reef ledge mechanics: spin toward shore (ready) to line up on the takeoff shoulder (.85);
         // paddle outside the ledge (sx < -22) to scratch over a towering unbroken green wall, or get caught on the ledge where the lip pitches!
@@ -51,12 +51,14 @@ export class Waves {
         const ledgeZt = mix(1.08, -.26, ss(-26, -7, sx)) - (w.setPeak || 0) * 1.3;
         const targetZt = ready ? .85 : ledgeZt;
         w.zt += (targetZt - w.zt) * Math.min(1, dt * 2.8);
-        w.zb = sz - w.dir * (w.zt * w.H + w.vp * Math.max(0, ta)); if (ta < .02) w.locked = true;
+        w.zb = sz - w.dir * (w.zt * w.H + w.vp * Math.max(0, ta)); w.z0 = w.zb + w.dir * w.H * .9; if (ta < .02) w.locked = true;
       } else w.zb += w.dir * w.vp * dt;
       minx = Math.min(minx, w.x);
     }
     for (const w of this.list) if (w.x > this.xEnd * 1.58) { this.n++; const lull = this.n % 3 === 0 ? this.spacing * .8 : 0; Object.assign(w, this.make(Math.min(minx - this.spacing, -560) - lull, this.n)); minx = w.x; }
   }
+  // Someone is sitting inside. Waves still behind them run out of size before they get there.
+  shelter(x, ridden) { this.calmX = x * .56; for (const w of this.list) if (w !== ridden) w.xe = Math.min(w.xe, this.calmX); }
   nearest(x) { let b = this.list[0], d = 1e9; for (const w of this.list) { const q = Math.abs(x - w.x); if (q < d) { d = q; b = w; } } return b; }
   wob(w, z) { return 1.1 * Math.sin(z * .045 + w.seed) + .5 * Math.sin(z * .11 + w.seed * 2); }
   // Short oblique groups crossing the crest advance and retard the peel locally.
@@ -66,7 +68,7 @@ export class Waves {
       (.047*Math.sin(x*3.1+a-t*1.76)+.018*Math.sin(x*8.3-a*2+t*2.88)+.007*Math.sin(x*19+a*3-t*4.36));
   }
   phase(w, z) { return P0((z - w.zb) * w.dir / w.H + this.lag(w,z)) * w.S * (1 - .62 * ss(-15, 40, z * w.dir - w.zEnd)); }
-  hs(w, z) { return w.fade * (1 - .5 * ss(-15, 60, z * w.dir - w.zEnd)) * (1 + .05 * Math.sin(z * .05 + w.seed)); }
+  hs(w, z) { return w.fade * (1 - .5 * ss(-15, 60, z * w.dir - w.zEnd)) * (1 + .05 * Math.sin(z * .05 + w.seed)) * (1 - (this.b.wedge || 0) * (1 - Math.exp(-(((z - w.z0) / (w.H * 2.4)) ** 2)))); }
   // surface point for a water label (X,z)
   at(X, z, w = this.nearest(X)) {
     const H = w.H, e = .25, wob = this.wob(w, z), xi = (X - w.x - wob) / H;
@@ -139,7 +141,8 @@ export class Surfer {
       this.tailWhip *= Math.exp(-dt * 8); this.sprayPower = 0; this.tailSlide = 0;
       for (let i = 0; i < 3; i++) this.v[i] += -vr[i] * Math.min(1, dt * 1.6);
       // Gentle lineup hold only far inside or far outside so the surfer can freely paddle toward waves
-      if (this.pos[0] > 14) this.v[0] -= clamp((this.pos[0] - 14) * .04, 0, .4) * dt * 3;
+      if (this.ashore) ; // resting inside after a ride
+      else if (this.pos[0] > 14) this.v[0] -= clamp((this.pos[0] - 14) * .04, 0, .4) * dt * 3;
       else if (this.pos[0] < -64) this.v[0] += clamp((-64 - this.pos[0]) * .04, 0, .4) * dt * 3;
       // Sitting right in the impact zone when a heavy wave pitches over you sweeps you over the falls!
       if (onWave && s.hs > .45 && s.p > .46 && s.xi > -.42 && s.xi < .72) {

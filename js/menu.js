@@ -1,5 +1,6 @@
 import { BREAKS, ASSIST_NAMES, SIZE_NAMES } from './breaks.js';
 import { options, label } from './conditions.js';
+import { DYES } from './suits.js';
 const $=q=>document.querySelector(q);
 
 function button(text,fn,pressed,sub){
@@ -15,7 +16,7 @@ export function menu(cfg,change){
   const natural=b.both?'Both ways':b.dir<0?'Natural left':'Natural right';
   $('#name').textContent=b.name;
   $('#name').classList.toggle('long',b.name.length>9);
-  $('#region').textContent=b.env==='tahiti'?'Tahiti, French Polynesia':'North Shore, O‘ahu';
+  $('#region').textContent=b.place;
   $('#breakType').textContent=b.sub.split(' · ')[1];
   $('#direction').textContent=cfg.dir==='natural'?natural:cfg.dir+'s';
   $('#next').onclick=()=>change('spot',spots[(spot+1)%spots.length]);
@@ -37,12 +38,19 @@ export function menu(cfg,change){
   }
   row('size',SIZE_NAMES.map((v,i)=>[i,v,b.sizes[i]+' m']));
   row('start',Object.entries(options.start));
+  function swatches(key,colors,names){
+    row(key,colors.map((c,i)=>[i,'']));
+    document.querySelectorAll('#o-'+key+' button').forEach((v,i)=>{
+      v.style.background=colors[i];v.title=names[i];
+      v.setAttribute('aria-label',names[i]);
+    });
+  }
+  row('surfer',[['male','Male'],['female','Female']]);
   const tones=['#f3d3b8','#dbad8a','#ad7c5c','#764c38','#4b2f22'];
-  row('skin',tones.map((c,i)=>[i,'']));
-  document.querySelectorAll('#o-skin button').forEach((v,i)=>{
-    v.style.background=tones[i];
-    v.setAttribute('aria-label','Skin tone '+(i+1));
-  });
+  swatches('skin',tones,tones.map((c,i)=>'Skin tone '+(i+1)));
+  $('#suitName').textContent=(b.cold?'Wetsuit':cfg.surfer==='female'?'Swimsuit':'Boardshorts')+' color';
+  $('#cold').hidden=!b.cold;
+  swatches('dye',DYES.map(d=>d.hex),DYES.map(d=>d.name));
   function setting(k,title,icon,choices) {
     const r=document.createElement('div');r.className='setting';
     if(icon)r.innerHTML='<svg aria-hidden="true"><use href="#'+icon+'"/></svg>';

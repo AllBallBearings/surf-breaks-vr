@@ -1,6 +1,7 @@
 import { label } from './conditions.js';
 // In-headset text and menu, drawn to a canvas and floated in front of the surfer.
 import * as THREE from 'three';
+import { DYES } from './suits.js';
 import { BREAKS, SIZE_NAMES, ASSIST_NAMES } from './breaks.js';
 const W = 1024, H = 640, FT = '"Avenir Next","Segoe UI",Roboto,Helvetica,Arial,sans-serif';
 export class Panel {
@@ -9,21 +10,22 @@ export class Panel {
   text(s, x, y, f, col, al = 'center') { const c = this.x; c.font = f; c.textAlign = al; c.fillStyle = col; c.shadowColor = 'rgba(0,20,26,.75)'; c.shadowBlur = 16; c.fillText(s, x, y); c.shadowBlur = 0; }
   wrap(s, y, f, col) { const c = this.x; c.font = f; let l = ''; for (const w of s.split(' ')) { if (c.measureText(l + w).width > 860) { this.text(l.trim(), W / 2, y, f, col); y += 52; l = ''; } l += w + ' '; } this.text(l.trim(), W / 2, y, f, col); }
   message(a, b) { if (this.menuOn) return; this.x.clearRect(0, 0, W, H); this.text(a, W / 2, 300, `600 92px ${FT}`, '#fff'); if (b) this.wrap(b, 370, `400 40px ${FT}`, '#e3f2f0'); this.t.needsUpdate = true; this.on = 1; }
-  result(h, rows, foot) { if (this.menuOn) return; this.x.clearRect(0, 0, W, H); this.text(h, W / 2, 200, `600 84px ${FT}`, '#fff'); rows.forEach(([v, l], i) => { const x = 152 + i * 240; this.text(v, x, 330, `600 54px ${FT}`, '#fff'); this.text(l, x, 376, `400 30px ${FT}`, '#cfe6e3'); }); if (foot) this.wrap(foot, 460, `400 36px ${FT}`, '#e3f2f0'); this.t.needsUpdate = true; this.on = 1; }
+  result(h, rows, foot, tip) { if (this.menuOn) return; this.x.clearRect(0, 0, W, H); this.text(h, W / 2, 200, `600 84px ${FT}`, '#fff'); rows.forEach(([v, l], i) => { const x = 152 + i * 240; this.text(v, x, 330, `600 54px ${FT}`, '#fff'); this.text(l, x, 376, `400 30px ${FT}`, '#cfe6e3'); }); if (foot) this.wrap(foot, 460, `400 36px ${FT}`, '#e3f2f0'); if (tip) this.wrap(tip, 580, `600 32px ${FT}`, '#77f5da'); this.t.needsUpdate = true; this.on = 1; }
   menu(on, cfg, cb) {
     this.menuOn = on; this.on = on ? 1 : 0; if (!on) return; this.cb = cb; this.cfg = cfg; const c = this.x, b = BREAKS[cfg.spot]; c.clearRect(0, 0, W, H); c.fillStyle = 'rgba(6,32,38,.88)'; c.beginPath(); c.roundRect(0, 0, W, H, 34); c.fill(); this.hit = [];
-    const rows = [['spot', 'Break', b.name], ['size', 'Swell', `${SIZE_NAMES[cfg.size]}, ${b.sizes[cfg.size]} m`], ['dir', 'Direction', { natural: b.both ? 'Both ways' : 'Natural ' + (b.dir < 0 ? 'left' : 'right'), left: 'Lefts', right: 'Rights' }[cfg.dir]], ['assist', 'Help', ASSIST_NAMES[cfg.assist]], ['stance', 'Stance', cfg.stance === 'goofy' ? 'Goofy' : 'Regular'], ['comfort', 'Comfort vignette', cfg.comfort ? 'On' : 'Off'], ['tumble', 'Wipeouts', cfg.tumble ? 'Full spin' : 'Softer'], ['skin', 'Skin tone', String(cfg.skin + 1)]];
+    const rows = [['spot', 'Break', b.name], ['size', 'Swell', `${SIZE_NAMES[cfg.size]}, ${b.sizes[cfg.size]} m`], ['dir', 'Direction', { natural: b.both ? 'Both ways' : 'Natural ' + (b.dir < 0 ? 'left' : 'right'), left: 'Lefts', right: 'Rights' }[cfg.dir]], ['assist', 'Help', ASSIST_NAMES[cfg.assist]], ['stance', 'Stance', cfg.stance === 'goofy' ? 'Goofy' : 'Regular'], ['comfort', 'Comfort vignette', cfg.comfort ? 'On' : 'Off'], ['tumble', 'Wipeouts', cfg.tumble ? 'Full spin' : 'Softer'], ['skin', 'Skin tone', String(cfg.skin + 1)], ['surfer', 'Surfer', cfg.surfer === 'female' ? 'Female' : 'Male'], ['dye', b.cold ? 'Wetsuit' : 'Suit', DYES[cfg.dye].name]];
     const names={time:'Light',clouds:'Clouds',wind:'Wind',start:'Takeoff',steer:'Steering'};
     for(const k of Object.keys(names))rows.push([k,names[k],label(k,cfg[k])]);
     rows.push(['crowd','Boats',cfg.crowd?'On':'Off']);
     rows.forEach(([k,l,v],i)=>{
-      const x=i<7?16:520,y=16+i%7*71;
+      const x=i<8?16:520,y=16+i%8*62;
       if(this.hov===k){
-        c.fillStyle='rgba(105,255,217,.18)';c.beginPath();c.roundRect(x,y,488,66,12);c.fill();
+        c.fillStyle='rgba(105,255,217,.18)';c.beginPath();c.roundRect(x,y,488,58,12);c.fill();
       }
-      this.text(l,x+13,y+44,`400 28px ${FT}`,'#b9d6d3','left');
-      this.text(v,x+471,y+44,`600 29px ${FT}`,'#fff','right');
-      this.hit.push([k,y,y+70,x,x+488]);
+      if(k==='dye'){c.fillStyle=DYES[cfg.dye].hex;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x+190,y+30,14,0,7);c.fill();c.stroke();}
+      this.text(l,x+13,y+40,`400 28px ${FT}`,'#b9d6d3','left');
+      this.text(v,x+471,y+40,`600 29px ${FT}`,'#fff','right');
+      this.hit.push([k,y,y+61,x,x+488]);
     });
     c.fillStyle = this.hov === 'go' ? '#ffd9a0' : '#77f5da'; c.beginPath(); c.roundRect(24, 530, W - 48, 88, 18); c.fill(); c.font = `600 42px ${FT}`; c.textAlign = 'center'; c.fillStyle = '#10272b'; c.fillText('Paddle out', W / 2, 588); this.hit.push(['go', 524, 624]); this.t.needsUpdate = true;
   }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Surf Breaks VR</title>
-<meta name="description" content="Ride the big waves of Tahiti and O‘ahu in first person. Free surf on screen or with a WebXR headset.">
+<meta name="description" content="Ride the big waves of Tahiti, Hawai‘i, Portugal and California in first person. Free surf on screen or with a WebXR headset.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
@@ -41,8 +41,11 @@
       <fieldset><legend>Takeoff</legend><div class="row" id="o-start"></div></fieldset>
     </section>
     <section id="surfer" hidden>
+      <fieldset><legend>Surfer</legend><div class="row" id="o-surfer"></div></fieldset>
+      <fieldset><legend>Skin tone</legend><div class="row swatches" id="o-skin"></div></fieldset>
+      <fieldset><legend id="suitName">Suit color</legend><div class="row swatches" id="o-dye"></div>
+        <p id="cold">The water is cold here, so everyone wears a full wetsuit.</p></fieldset>
       <div id="settings"></div>
-      <fieldset><legend>Skin tone</legend><div class="row" id="o-skin"></div></fieldset>
     </section>
     <section id="help" hidden>
       <p>In VR, face forward and click a stick to recenter. Clear space for your arms. For seated play, choose assisted takeoff and stick steering.</p>
@@ -56,6 +59,7 @@
       <dt>Stall</dt><dd>Lean back, drag a hand, squeeze a grip, pull a stick back or press C while riding.</dd>
       <dt>Pump</dt><dd>Crouch and rise. A trigger or S also tucks.</dd>
       <dt>Look</dt><dd>Drag to look around. Hold Q / E to glance or R to check behind. F centers.</dd>
+      <dt>Ride over</dt><dd>You sit down on your board and paddle back out after a rest. Press S, pull a stick back or tap Stay to stay inside. Paddle when you are ready to go.</dd>
       <dt>Wipeout</dt><dd>Paddle up or skip with A / X or Space.</dd>
       <dt>Menu</dt><dd>B / Y pauses in VR. Esc leaves on screen.</dd></dl>
     </section>

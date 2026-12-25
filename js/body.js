@@ -1,6 +1,7 @@
 // The surfer. A skinned human driven by a small full-body solver: head and hands come from the headset,
 // feet stay planted on the board, and everything between is worked out anatomically.
 import * as THREE from 'three';
+import { DYES, swim, steamer } from './suits.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), cl = (x, a, b) => Math.min(b, Math.max(a, x));
 const m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4(), Q = () => new THREE.Quaternion();
 const basis = (m, dir, x) => { const y = dir.clone().normalize(), z = x.clone().cross(y).normalize(), xx = y.clone().cross(z); return m.makeBasis(xx, y, z); }; // y along the limb, x along the hinge
@@ -161,12 +162,23 @@ function reshapeBody(g, bones, weld) {
       position.setXYZ(i, v.x, v.y, v.z);
     }
   }
+  for (const group of weld.groups) for (const i of group) position.setXYZ(i, position.getX(group[0]), position.getY(group[0]), position.getZ(group[0])); // parts baked separately meet exactly
   position.needsUpdate = true;
   recomputeWeldedNormals(g, weld);
 }
 
+// Neoprene pulls the seat and thighs into one smooth form.
+function smoothBody(g, weld, weight, rounds) {
+  const p = g.attributes.position, ix = g.index.array, n = weld.groups.length, next = Array.from({ length: n }, () => new Set());
+  for (let i = 0; i < ix.length; i += 3) for (let k = 0; k < 3; k++) { const a = weld.vid[ix[i + k]], b = weld.vid[ix[i + (k + 1) % 3]]; next[a].add(b); next[b].add(a); }
+  const at = weld.groups.map(q => V().fromBufferAttribute(p, q[0])), w = at.map(weight), on = w.flatMap((v, i) => v > .01 ? [i] : []);
+  while (rounds--) { const to = on.map(i => { const c = V(); for (const j of next[i]) c.add(at[j]); return c.divideScalar(next[i].size); }); on.forEach((i, k) => at[i].lerp(to[k], .6 * w[i])); }
+  for (const i of on) for (const j of weld.groups[i]) p.setXYZ(j, at[i].x, at[i].y, at[i].z);
+  p.needsUpdate = true; recomputeWeldedNormals(g, weld);
+}
+
 // Fix the boardshorts mesh: remove jagged hem ruffles, tailor the leg silhouette, smooth hip skin weights.
-function reshapeShorts(g, bones, skinGeom) {
+function reshapeShorts(g, bones, skinGeom, count) {
   const { position, skinIndex, skinWeight } = g.attributes;
   const idx = g.index.array;
   const weld = buildWeld(position);
@@ -193,7 +205,7 @@ function reshapeShorts(g, bones, skinGeom) {
   // Measure actual thigh skin radius along each leg so tailored shorts never clip the leg
   const sPos = skinGeom.attributes.position;
   const bins = 12, skinMaxR = new Float32Array(bins).fill(.068);
-  for (let i = 0; i < sPos.count; i++) {
+  for (let i = 0; i < count; i++) {
     const sy = sPos.getY(i), sx = Math.abs(sPos.getX(i)), sz = sPos.getZ(i);
     if (sy < kn.y || sy > hip.y + .04 || sx < .005) continue;
     const t = cl((hip.y - sy) / (hip.y - kn.y), 0, .999);
@@ -308,45 +320,55 @@ function reshapeShorts(g, bones, skinGeom) {
 }
 
 export class Body {
-  constructor(U) { this.U=U;this.group = new THREE.Group(); this.bias = { value: 0 }; this.near = { value: .17 }; this.el = {}; this.pressure={value:new THREE.Vector2()}; this.grips={L:[0,0],R:[0,0]}; this.spinPhase = 0; }
-  async load(tex) {
-    const [bin, js, skin, snr, sh, shnr, film] = await Promise.all([fetch('assets/surfer.bin').then(r => r.arrayBuffer()), fetch('assets/surfer.json').then(r => r.json()), tex('skin.webp', { srgb: 1, an: 4 }), tex('skin_nr.webp', { an: 4 }), tex('shorts.webp', { srgb: 1, an: 4 }), tex('shorts_nr.webp', { an: 4 }), loadFilm()]);
+  constructor(U, sex = 'male') { this.U=U;this.sex=sex;this.group = new THREE.Group(); this.bias = { value: 0 }; this.near = { value: .17 }; this.el = {}; this.pressure={value:new THREE.Vector2()}; this.grips={L:[0,0],R:[0,0]}; this.spinPhase = 0; this.plain = { value: 1 }; }
+  // The woman shares every texture with the man, so she only costs her mesh.
+  async load(tex, shared) {
+    const male = this.sex === 'male', bytes = n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()), info = n => fetch(`assets/${n}.json`).then(r => r.json());
+    this.maps = shared || Promise.all([tex('skin.webp', { srgb: 1, an: 4 }), tex('skin_nr.webp', { an: 4 }), tex('shorts.webp', { srgb: 1, an: 4 }), tex('shorts_nr.webp', { an: 4 }), loadFilm()]);
+    const [main, js, addOn, addJs, [skin, snr, sh, shnr, film]] = await Promise.all([bytes(male ? 'surfer' : 'surfer_f'), info(male ? 'surfer' : 'surfer_f'), male ? bytes('surfer_m') : null, male ? info('surfer_m') : null, this.maps]);
     this.B = {}; const bones = js.bones.map((b, i) => { const o = new THREE.Bone(); o.name = b.name; this.group.add(o); this.B[b.name] = { o, h: V(...b.head), t: V(...b.tail), i }; return o; });
     const sk = this.skel = new THREE.Skeleton(bones, js.bones.map(b => new THREE.Matrix4().makeTranslation(-b.head[0], -b.head[1], -b.head[2]))); this.eye0 = V(0, js.eye[1], js.eye[2]);
+    const look = { uSuit: { value: 0 }, uFem: { value: male ? 0 : 1 }, uDye: { value: new THREE.Color() }, uTrim: { value: new THREE.Color() }, uFade: { value: 0 } }; this.suit = look;
     const mat = (map, nr, o) => { const m = new THREE.MeshStandardMaterial({ map, normalMap: nr, roughness: 1, envMapIntensity: .8, ...o }); m.onBeforeCompile = s => { s.uniforms.uBias = this.bias; s.uniforms.uNear = this.near; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNear;'); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uBias;').replace('#include <project_vertex>', '#include <project_vertex>\n{vec4 b=mvPosition;b.xyz*=1.-uBias/max(length(b.xyz),uBias*2.+.001);vec4 q=projectionMatrix*b;gl_Position.z=q.z/q.w*gl_Position.w;}');
       s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'if(length(vViewPosition)<uNear)discard;vec4 nr=texture2D(normalMap,vNormalMapUv);float roughnessFactor=roughness*nr.b;').replace('#include <normal_fragment_maps>', 'vec3 mapN=vec3((nr.xy*2.-1.)*normalScale,0.);mapN.z=sqrt(max(.05,1.-dot(mapN.xy,mapN.xy)));normal=normalize(tbn*mapN);');
     };return m; };
-    this.skin = mat(skin,snr,{side:THREE.DoubleSide});
-    const sm=this.skin,base=sm.onBeforeCompile;
+    const makeSkin = head => {
+    const sm=mat(skin,snr,head?{transparent:true}:{side:THREE.DoubleSide}),base=sm.onBeforeCompile;
     sm.normalScale.setScalar(.28);
     sm.onBeforeCompile = shader => {
       base(shader);
       shader.uniforms.uPressure=this.pressure;
+      for(const k of ['uSuit','uFem','uDye','uTrim'])shader.uniforms[k]=look[k];
+      shader.uniforms.uFade=head?look.uFade:{value:1};
       shader.uniforms.tFilm={value:film};
       for(const k of ['uSunCol','uShelter','uHor','uZen'])shader.uniforms[k]=this.U[k];
       // Flex at the balls of the feet, then load the toe pads independently.
       // Rest coordinates in metres on the bundled MakeHuman mesh.
       shader.vertexShader=shader.vertexShader.replace('#include <common>', `#include <common>
-        uniform vec2 uPressure;
-        varying vec3 vRest;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-        vRest=position;
-        if(position.y<.085 && position.z>.12){
-          float load=position.x>0.?uPressure.x:uPressure.y;
-          float u=abs(position.x);
+        uniform vec2 uPressure;uniform float uSuit;
+        attribute vec3 twin;attribute vec2 suit;varying vec2 vSuit;
+        varying vec3 vRest,vOwn;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRest=twin;vOwn=position;vSuit=suit; // twin: the same spot on the male body, where the skin detail is laid out
+        float cloth=uSuit<.5?-1.:uSuit<1.5?suit.x:suit.y;
+        transformed+=objectNormal*(uSuit<1.5?.0020:.0034)*smoothstep(-.002,.005,cloth);
+        if(twin.y<.085 && twin.z>.12){
+          float load=twin.x>0.?uPressure.x:uPressure.y;
+          float u=abs(twin.x);
           float toe=u<.188?0.:u<.205?1.:u<.220?2.:u<.235?3.:4.;
           float root=.147-.0045*toe;
-          float flex=smoothstep(root,root+.041,position.z)*load;
-          transformed.x+=sign(position.x)*(toe-1.55)*.00165*flex;
-          transformed.y+=flex*(.0035-.006*smoothstep(root+.023,root+.042,position.z));
+          float flex=smoothstep(root,root+.041,twin.z)*load;
+          transformed.x+=sign(twin.x)*(toe-1.55)*.00165*flex;
+          transformed.y+=flex*(.0035-.006*smoothstep(root+.023,root+.042,twin.z));
           transformed.z-=flex*flex*.003;
         }`);
       shader.fragmentShader=shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform sampler2D tFilm;
         uniform vec3 uSunCol,uHor,uZen;
-        uniform float uShelter;
-        varying vec3 vRest;
+        uniform float uShelter,uSuit,uFem,uFade;uniform vec3 uDye,uTrim;varying vec2 vSuit;
+        varying vec3 vRest,vOwn;
         float ridge(float a,float w){return exp(-a*a/(w*w));}
         `).replace('#include <color_fragment>', `#include <color_fragment>
+        float cut=uSuit<.5?-1.:uSuit<1.5?vSuit.x:vSuit.y,cutW=max(.0004,fwidth(cut)*.7),cloth=smoothstep(-cutW,cutW,cut);
         float contact=1.-smoothstep(.002,.068,vRest.y);
         float digits=smoothstep(.47,.54,abs(vRest.x));
         // A continuous local chart independent of the coarse body UVs.
@@ -369,16 +391,34 @@ export class Body {
           float ray=u-(float(i)-1.5)*(.006+max(0.,t-.254)*.115);
           cord+=ridge(ray,.0042);
         }
-        float relief=dorsal*(.00038*vein+.00065*cord*smoothstep(.165,.30,t))*(1.-smoothstep(.33,.365,t));
+        float relief=(1.-cloth)*(1.-.75*uFem)*dorsal*(.00038*vein+.00065*cord*smoothstep(.165,.30,t))*(1.-smoothstep(.33,.365,t));
         // Subtle natural anatomical cavity shading on pecs/abs/deltoids
         float torsoF=smoothstep(.02,.09,vRest.z)*(1.-smoothstep(.16,.24,abs(vRest.x)));
         float pecLine=ridge(vRest.y-1.215,.020)*ridge(abs(vRest.x)-.082,.058)*torsoF;
         float abLine=(ridge(abs(vRest.x),.016)+.55*ridge(abs(vRest.x)-.078,.018))*smoothstep(.97,1.04,vRest.y)*(1.-smoothstep(1.17,1.23,vRest.y))*torsoF;
-        float muscAO=1.-.065*pecLine-.045*abLine;
+        float muscAO=1.-(1.-.7*uFem)*(.065*pecLine+.045*abLine);
         diffuseColor.rgb*=vec3(.82,.695,.615)*(1.-.34*contact)*muscAO;
         diffuseColor.rgb*=1.+(wet.b-.55)*(.10+.08*forearm)+mottling*.12;
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.82,.94,.96),dorsal*vein*.24);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.82,.94,.96),dorsal*vein*.24*(1.-.7*uFem));
         diffuseColor.rgb*=mix(vec3(1.),vec3(1.04,.96,.92),digits*.6+.55*contact);
+        diffuseColor.rgb*=1.-.42*(1.-cloth)*exp(min(cut,0.)*260.)*step(.5,uSuit); // shadow line under the edge
+        if(cloth>0.){
+          float weave=.94+.10*(wet.b-.55),side=atan(abs(vOwn.x),vOwn.z);
+          vec3 dyed=uDye*weave;
+          if(uSuit<1.5)dyed=mix(dyed,uTrim*weave,smoothstep(.0062+cutW,.0062-cutW,cut));
+          else{ // black neoprene with dyed shoulders, sleeves and side panels, joined by flat seams
+            float sleeve=vOwn.y-1.235-.35*smoothstep(.06,.19,abs(vOwn.x))+.12*smoothstep(0.,.10,-vOwn.z);
+            float arms=max(-sleeve*0.+vOwn.y-1.315+.42*max(0.,abs(vOwn.x)-.10),abs(vOwn.x)-.215)*step(.80,vOwn.y);
+            float flank=(.060-abs(vOwn.z-.012+.05*(1.05-vOwn.y)))*step(vOwn.y,1.20);
+            flank=min(flank,min(abs(vOwn.x)-.085,min(1.17-vOwn.y,vOwn.y-.42)));
+            float panel=max(arms,flank),pw=max(.0005,fwidth(panel));
+            vec3 black=vec3(.017,.020,.023);
+            dyed=mix(black*(.9+.35*wet.b),uDye*.82*weave,smoothstep(-pw,pw,panel));
+            dyed*=1.-.55*exp(-panel*panel/(.0016*.0016))-.35*exp(-pow(cut-.012,2.)/(.0012*.0012));
+          }
+          diffuseColor.rgb=mix(diffuseColor.rgb,dyed,cloth);
+        }
+        diffuseColor.a*=uFade;
         `).replace('normal=normalize(tbn*mapN);',`
         normal=normalize(tbn*mapN);
         vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
@@ -386,13 +426,13 @@ export class Body {
         float det=dot(dx,ex);
         vec2 dh=vec2(dFdx(relief),dFdy(relief));
         vec3 grad=(ex*dh.x+ey*dh.y)*sign(det)/max(1e-9,abs(det));
-        vec2 slope=(wet.xy-.5)*(.12+.06*forearm);
+        vec2 slope=(wet.xy-.5)*(.12+.06*forearm)*(1.-.6*cloth);
         normal=normalize(normal-clamp(grad,vec3(-.28),vec3(.28))+tbn*vec3(slope,0.));
         `).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         vec3 view=normalize(vViewPosition);
         vec3 light=directionalLights[0].direction;
         float w=dot(normal,light);
-        vec3 wrap=diffuseColor.rgb*directionalLights[0].color*vec3(.16,.058,.030);
+        vec3 wrap=(1.-cloth)*diffuseColor.rgb*directionalLights[0].color*vec3(.16,.058,.030);
         reflectedLight.directDiffuse+=wrap*RECIPROCAL_PI*smoothstep(-.58,.12,w)*(1.-smoothstep(.08,.68,w));
         vec3 r=reflect(-view,normal);
         vec3 worldR=inverseTransformDirection(r,viewMatrix);
@@ -401,25 +441,55 @@ export class Body {
         float sky=smoothstep(-.12,.25,worldR.y);
         vec3 env=mix(vec3(.014,.14,.16),mix(uHor,uZen,sky*.66),sky);
         float sun=max(0.,dot(light,r));
-        float bead=wet.a;
-        float sheen=(.48+.75*bead+.35*wet.b)*(.28+.72*uShelter);
+        float bead=wet.a*(1.-.7*cloth);
+        float sheen=(.48+.75*bead+.35*wet.b)*(.28+.72*uShelter)*(1.-(uSuit<1.5?.72:.45)*cloth);
         reflectedLight.indirectDiffuse*=.70+.20*sky;
         reflectedLight.indirectSpecular*=.45;
         reflectedLight.indirectSpecular+=sheen*(env*fres*1.35+uSunCol*(
            (.035+.36*fres)*pow(sun,18.)+(.16+.7*bead)*pow(sun,160.)));
-        `).replace('roughness*nr.b','clamp(roughness*nr.b*.64-.08*wet.a,.14,.48)');
+        `).replace('roughness*nr.b','mix(clamp(roughness*nr.b*.64-.08*wet.a,.14,.48),uSuit<1.5?.58:.44,cloth)');
     };
-    sm.customProgramCacheKey=()=> 'salt-skin';
-    this.cloth = mat(sh, shnr, { side: THREE.DoubleSide }); this.cloth.normalScale.setScalar(.55); this.cloth.customProgramCacheKey = () => 'cloth'; const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    for (const k in js.parts) { const [o, nv, ni] = js.parts[k], g = new THREE.BufferGeometry(), pad = x => x + (-x & 3); let p = o; const at = (n, A, c, norm) => { g.setAttribute(n, new THREE.BufferAttribute(new A(bin, p, nv * c), c, norm)); p = pad(p + nv * c * A.BYTES_PER_ELEMENT); }; at('position', Float32Array, 3); at('normal', Int8Array, 3, true); at('uv', Uint16Array, 2, true); at('skinIndex', Uint8Array, 4); at('skinWeight', Uint8Array, 4, true); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin, p, ni), 1)); g.boundingSphere = new THREE.Sphere(V(), 9); const m = new THREE.SkinnedMesh(g, k === 'head' ? ghost : k === 'skin' ? this.skin : this.cloth); m.frustumCulled = false; m.bind(sk, new THREE.Matrix4()); m.castShadow = true; m.receiveShadow = k !== 'head'; this.group.add(m); this[k + 'M'] = m; }
-    // Sculpt natural athletic anatomy on the skin mesh and tailor the boardshorts mesh.
-    const geom = this.skinM.geometry;
-    const skinWeld = buildWeld(geom.attributes.position);
-    reshapeBody(geom, this.B, skinWeld);
-    reshapeShorts(this.shortsM.geometry, this.B, geom);
+    sm.customProgramCacheKey=()=> 'salt-skin'; return sm; };
+    this.skin = makeSkin(false); this.face = makeSkin(true);
+    this.cloth = mat(sh, shnr, { side: THREE.DoubleSide }); this.cloth.normalScale.setScalar(.55); this.cloth.customProgramCacheKey = () => 'cloth';
+    const plain = this.cloth.onBeforeCompile; this.cloth.onBeforeCompile = s => { plain(s); s.uniforms.uDye = look.uDye; s.uniforms.uTrim = look.uTrim; s.uniforms.uPlain = this.plain;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uDye,uTrim;uniform float uPlain;').replace('#include <color_fragment>', `#include <color_fragment>
+        float lum=dot(diffuseColor.rgb,vec3(.25,.6,.15)),print=smoothstep(.075,.16,lum);
+        vec3 dyed=mix(uDye*clamp(.55+lum*7.,.6,1.15),mix(uDye*1.5+.05,uTrim,smoothstep(.20,.42,lum)),print);
+        diffuseColor.rgb=mix(dyed,diffuseColor.rgb,uPlain);`); };
+    this.hair = mat(film, film, { transparent: true, color: '#ffffff' }); this.hair.normalMap = null; this.hair.map = null; this.hair.roughness = .42; this.hair.customProgramCacheKey = () => 'hair';
+    this.hair.onBeforeCompile = s => { s.uniforms.uBias = this.bias; s.uniforms.uNear = this.near; s.uniforms.uFade = look.uFade; s.uniforms.tFilm = { value: film };
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vStrand;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvStrand=uv;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFade,uNear;uniform sampler2D tFilm;varying vec2 vStrand;').replace('#include <color_fragment>', `#include <color_fragment>
+        if(length(vViewPosition)<uNear)discard;
+        vec4 fine=texture2D(tFilm,vStrand*vec2(5.,.22)),lock=texture2D(tFilm,vStrand*vec2(1.3,.12)+.37);
+        float strand=.5*fine.b+.5*lock.b;
+        diffuseColor=vec4(mix(vec3(.018,.010,.006),vec3(.115,.062,.030),smoothstep(.25,.85,strand)),uFade);`).replace('#include <normal_fragment_maps>', 'normal=normalize(normal+.34*(fine.x+lock.x-1.)*normalize(cross(normal,vec3(.2,.9,.3))));'); };
+    const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    const part = (bin, info, k) => {
+      const [o, nv, ni, twin] = info.parts[k], g = new THREE.BufferGeometry(), pad = x => x + (-x & 3); let p = o;
+      const at = (n, A, c, norm) => { g.setAttribute(n, new THREE.BufferAttribute(new A(bin, p, nv * c), c, norm)); p = pad(p + nv * c * A.BYTES_PER_ELEMENT); };
+      at('position', Float32Array, 3); at('normal', Int8Array, 3, true); at('uv', Uint16Array, 2, true); at('skinIndex', Uint8Array, 4); at('skinWeight', Uint8Array, 4, true);
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin, p, ni), 1)); if (twin) { p = pad(p + ni * 2); at('twin', Float32Array, 3); } return g; };
+    const mesh = (g, m) => { g.boundingSphere = new THREE.Sphere(V(), 9); const o = new THREE.SkinnedMesh(g, m); o.frustumCulled = false; o.bind(sk, new THREE.Matrix4()); o.castShadow = m !== this.face && m !== this.hair; o.receiveShadow = m !== ghost; this.group.add(o); return o; };
+    const B = n => this.B[n].h, marks = { hip: B('upperleg01.L'), neck: B('neck01'), wrist: B('wrist.L'), fore: B('wrist.L').clone().sub(B('lowerarm01.L')).normalize(), ankle: B('foot.L'), bust: js.bust || [.1, 1.26], strap: .088 };
+    const outfit = g => { const p = g.attributes.position, a = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { const q = [p.getX(i), p.getY(i), p.getZ(i), marks]; a[i * 2] = male ? -.1 : swim(...q); a[i * 2 + 1] = steamer(...q); } g.setAttribute('suit', new THREE.BufferAttribute(a, 2)); if (!g.attributes.twin) g.setAttribute('twin', new THREE.BufferAttribute(p.array.slice(), 3)); };
+    let geom = part(main, js, 'skin'); this.bare = Infinity;
+    if (male) {
+      // The skin under the boardshorts is a separate piece, drawn only inside a wetsuit.
+      const n = geom.attributes.position.count, hips = part(addOn, addJs, 'hips'), all = new THREE.BufferGeometry(); this.bare = geom.index.count;
+      for (const [k, a] of Object.entries(geom.attributes)) { const c = hips.attributes[k], v = new a.array.constructor(a.array.length + c.array.length); v.set(a.array); v.set(c.array, a.array.length); all.setAttribute(k, new THREE.BufferAttribute(v, a.itemSize, a.normalized)); }
+      all.setIndex([...geom.index.array, ...Array.from(hips.index.array, i => i + n)]); geom = all;
+      reshapeBody(geom, this.B, buildWeld(geom.attributes.position));
+      this.shortsM = mesh(part(main, js, 'shorts'), this.cloth); reshapeShorts(this.shortsM.geometry, this.B, geom, n);
+    } else recomputeWeldedNormals(geom, buildWeld(geom.attributes.position));
+    const faceG = part(male ? addOn : main, male ? addJs : js, 'head'), hairG = part(male ? addOn : main, male ? addJs : js, 'hair');
+    // On screen the head only shows when you look down at yourself. It always casts a shadow.
+    for (const g of [faceG, hairG]) mesh(g, ghost);
+    outfit(faceG); this.headM = [mesh(faceG, this.face), mesh(hairG, this.hair)]; this.headM.forEach(m => m.visible = false);
     // The first-person mesh ends at the collar. Flatten the remaining upper
     // neck vertices and keep them bound to the shoulders while the head turns.
-    const { position, skinIndex, skinWeight, normal } = geom.attributes;
+    const { position, skinIndex, skinWeight, normal } = geom.attributes; const twins = geom.attributes.twin || position.clone(); geom.setAttribute('twin', twins);
     // Find the actual cut edge, welding UV seams by rest position. Older bakes
     // left a 68-edge hole here. Collapse only the open rim onto one skin anchor.
     const ids = [], seams = new Map(), edges = new Map();
@@ -451,11 +521,24 @@ export class Body {
           skinIndex.setComponent(i, j, this.B.neck01.i);
       }
     }
-    position.needsUpdate = true; normal.needsUpdate = true;
+    position.needsUpdate = true; normal.needsUpdate = true; outfit(geom);
+    this.trunksG = this.suitG = geom; this.skinM = mesh(geom, this.skin);
+    if (male) { const g = this.suitG = geom.clone(), hy = marks.hip.y; g.boundingSphere = geom.boundingSphere; smoothBody(g, buildWeld(g.attributes.position), p => Math.abs(p.x) > .25 ? 0 : cl((p.y - .62) * 12, 0, 1) * cl((hy + .22 - p.y) * 12, 0, 1), 14); outfit(g); }
     const R = this.R = {}; for (const s of ['L', 'R']) { const b = n => this.B[n + '.' + s], sg = s === 'L' ? 1 : -1, sh = b('upperarm01').h, el = b('lowerarm01').h, wr = b('wrist').h, k1 = b('finger3-1').h, f0 = k1.clone().sub(wr).normalize(), side = b('finger2-1').h.clone().sub(b('finger5-1').h); let bk = side.clone().cross(f0).normalize().multiplyScalar(-sg); if (bk.y < 0) bk.negate();
       R[s] = { sh, el, wr, sg, la: el.distanceTo(sh), lb: wr.distanceTo(el), n: el.clone().sub(sh).cross(wr.clone().sub(el)).normalize(), f0, bk, hq: Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(bk.clone().cross(f0.clone().negate()).normalize(), bk, f0.clone().negate())).invert(), hip: b('upperleg01').h, kn: b('lowerleg01').h, an: b('foot').h, ll: b('upperleg01').h.distanceTo(b('lowerleg01').h), lc: b('lowerleg01').h.distanceTo(b('foot').h), toe: V(b('foot').t.x - b('foot').h.x, 0, b('foot').t.z - b('foot').h.z).normalize() }; }
   }
+  // wet: a wetsuit for cold water. dye: index into DYES.
+  dress(wet, dye) {
+    const male = this.sex === 'male', d = DYES[dye]; this.suit.uSuit.value = wet ? 2 : male ? 0 : 1; this.suit.uDye.value.set(d.hex); this.suit.uTrim.value.set(d.trim); this.plain.value = dye ? 0 : 1;
+    this.skinM.geometry = wet ? this.suitG : this.trunksG; this.skinM.geometry.setDrawRange(0, wet ? Infinity : this.bare); if (this.shortsM) this.shortsM.visible = !wet;
+  }
+  showHead(k) { this.suit.uFade.value = k; for (const m of this.headM) { m.visible = k > .01; m.material.transparent = k < .99; } }
   set(n, p, q) { const b = this.B[n].o; b.position.copy(p); b.quaternion.copy(q); }
+  snap() { return Object.values(this.B).map(({ o }) => [o, o.position.clone(), o.quaternion.clone()]); }
+  blend(from, t, up) { // t = 0 is the earlier pose. Shins lift on the way so the feet clear the rails.
+    const k = 1 - t * t * (3 - 2 * t), lift = .24 * Math.sin(Math.PI * k);
+    for (const [o, p, q] of from) { o.position.lerp(p, k); o.quaternion.slerp(q, k); if (/^(lowerleg|foot)/.test(o.name)) o.position.addScaledVector(up, lift * (o.name.startsWith('lowerleg01') ? .6 : 1)); }
+  }
   leg(s, hip, qp, an, toe, up, pole) {
     const r = this.R[s], d = an.clone().sub(hip); let l = d.length(); const mx = (r.ll + r.lc) * .992; if (l > mx) { hip = an.clone().addScaledVector(d, -mx / l); l = mx; } d.normalize(); const x = (r.ll ** 2 - r.lc ** 2 + l * l) / (2 * l), h = Math.sqrt(Math.max(1e-5, r.ll ** 2 - x * x)), p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize(), k = hip.clone().addScaledVector(d, x).addScaledVector(p, h), hx = V(1, 0, 0), t = p.clone().cross(d);
     const q1 = aim(r.kn.clone().sub(r.hip), hx, k.clone().sub(hip), t), q2 = aim(r.an.clone().sub(r.kn), hx, an.clone().sub(k), t), u2 = this.B['upperleg02.' + s].h, l2 = this.B['lowerleg02.' + s].h; this.set('upperleg01.' + s, hip, q1.clone().slerp(qp, .16)); this.set('upperleg02.' + s, hip.clone().add(u2.clone().sub(r.hip).applyQuaternion(q1)), q1); this.set('lowerleg01.' + s, k, q2);
@@ -712,6 +795,13 @@ export class Body {
       .addScaledVector(UP, front ? -.06 + .04 * Math.sin(o.t * 1.67) + .08 * load : -.22 + .06 * load)
       .normalize();
     const backH = UP.clone().addScaledVector(tw, front ? -.24 + .18 * load : .26 + .22 * load).addScaledVector(out, .38);
+    if (o.loose) { // ride over: arms drop to the sides, then reach for the rails on the way down
+      const low = cl(o.crouch * 1.15 - .15, 0, 1), k = o.loose, hang = sh.clone().addScaledVector(UP, -.47).addScaledVector(out, .085).addScaledVector(cF, .075 + bob);
+      const rail = o.O.clone().divideScalar(this.group.scale.x).addScaledVector(X, front ? .24 : -.10).addScaledVector(tw, .17).addScaledVector(Y, .10);
+      p.lerp(hang.lerp(rail, low * .8), k); d.lerp(p.clone().sub(sh).normalize().addScaledVector(cF, .18), k).normalize();
+      backH.lerp(out.clone().addScaledVector(UP, .9 * low), k);
+      return { p, q: hq(d, backH), pose: 'rest', grip: [.10 * k, .14 * k] };
+    }
     return {
       p, q: hq(d, backH), pose: 'ride',
       grip: [.04 + .03 * o.crouch, .07 + .04 * o.crouch + .08 * Math.abs(load)]

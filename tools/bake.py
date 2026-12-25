@@ -1,4 +1,4 @@
-# Packs the raw bakes and paints the shoreline, water spectrum and caustics. Run after bake.c, bake-reef.c (0..3) and bake-foam.c
+# Packs the raw bakes and paints the shoreline, water spectrum and caustics. Run after bake.c, bake-reef.c (0..5) and bake-foam.c
 import os, numpy as np, cairocffi as C, math, json, struct
 from PIL import Image
 from scipy.ndimage import gaussian_filter as G
@@ -7,7 +7,7 @@ A=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','assets','')
 rng=np.random.default_rng(4)
 def raw(n,w,h,c): return np.fromfile('/tmp/'+n+'.raw',np.uint8).reshape(h,w,c)
 Image.fromarray(np.fromfile('/tmp/whitewater.raw',np.uint8).reshape(1024,1024,4)).save(A+'whitewater.webp',quality=92,exact=True);Image.fromarray(np.fromfile('/tmp/lace.raw',np.uint8).reshape(1024,1024,3)).save(A+'lace.webp',quality=90);Image.fromarray(np.fromfile('/tmp/splash.raw',np.uint8).reshape(2048,2048,4)).save(A+'splash.webp',quality=88,exact=True)
-for i,n in enumerate(('teahupoo','pipeline','waimea','sunset')): Image.fromarray(np.fromfile(f'/tmp/reef{i}.raw',np.uint8).reshape(2048,2048,4)).save(A+f'reef_{n}.webp',quality=82,exact=True)
+for i,n in enumerate(('teahupoo','pipeline','waimea','sunset','sand','ledge')): Image.fromarray(np.fromfile(f'/tmp/reef{i}.raw',np.uint8).reshape(2048,2048,4)).save(A+f'reef_{n}.webp',quality=82,exact=True)
 for s in('tahiti','oahu'):
     Image.fromarray(raw('sky_'+s,4096,1024,3)).save(A+f'sky_{s}.webp',quality=90)
     m=raw('mtn_'+s,6144,960,4); 

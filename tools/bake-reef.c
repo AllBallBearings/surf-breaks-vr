@@ -1,4 +1,4 @@
-// Four sea floors, each modelled on what is actually there. gcc -O3 -march=native -ffast-math -fopenmp bake-reef.c -lm ; ./a.out <0..3>
+// Sea floors, each modelled on what is actually there. 0 Teahupo'o, 1 Pipeline, 2 Waimea (also Jaws), 3 Sunset, 4 Nazare sand, 5 Mavericks bedrock. gcc -O3 -march=native -ffast-math -fopenmp bake-reef.c -lm ; ./a.out <0..5>
 // 0 Teahupo'o: high-cover fore reef. Cauliflower coral, table and finger Acropora, lobe coral, pink coralline crust on worn pavement.
 // 1 Pipeline: flat eroded limestone under dark-brown algal turf, cut by undercut channels and holes full of white sand, sparse coral.
 // 2 Waimea: rippled carbonate sand with rounded basalt boulders and rubble.
@@ -26,12 +26,18 @@ int main(int argc,char**argv){int T=atoi(argv[1]);float*ht=malloc(4*N*N),*hb=mal
   else if(T==1||T==3){float ch=T==1?ridg(wx*3+.3f,wy*3,3,3,121)*1.06f+.22f*fbm(wx*9,wy*9,9,4,131):.42f+.42f*sinf(6.28318f*(3*wy+.55f*fbm(x*2,y*2,2,3,141)))+.30f*fbm(wx*7,wy*7,7,4,131);float cut=T==1?ss(.655f,.70f,ch):ss(.72f,.80f,ch);wor(wx*5,wy*5,5,151,&a,&b,&id);float hole=ss(.30f,.24f,a+.42f*fbm(x*13,y*13,13,3,251))*(h3(id,1,1)<(T==1?.55f:.25f));cut=fmaxf(cut,hole);
    float top=.74f+.07f*fbm(wx*6,wy*6,6,4,161)+.035f*ridg(wx*22,wy*22,22,4,171)+.022f*g;wor(wx*70,wy*70,70,181,&a,&b,&id);float pit=ss(.36f,.10f,a)*(h3(id,2,2)<.6f);wor(wx*24,wy*24,24,191,&a,&b,&id);float pit2=ss(.34f,.16f,a)*(h3(id,3,3)<.35f);top-=.04f*pit+.10f*pit2;float lip=ss(T==1?.60f:.62f,T==1?.655f:.72f,ch);top-=.07f*lip*lip;h=mix(top,sh,cut);
    V turf=T==1?v(.125,.082,.048):v(.15,.115,.062),lime=v(.40,.345,.255);c=mixv(turf,lime,ss(.02,.42,m*.8f+.55f*g+.12f)*(T==1?.62f:.55f));c=mixv(c,v(.36,.21,.20),ss(.18,.45,mm)*.35f);c=mixv(c,v(.10,.115,.045),ss(.12,.45,fbm(x*21,y*21,21,4,97))*.5f);c=mul(c,(.78f+.55f*g)*(1-.55f*pit)*(1-.6f*pit2));c=mixv(c,mul(sand,mix(1.f,.80f,ss(.0,.4,m))),cut);}
+  else if(T==4){ /* clean Atlantic sand combed into long ripples, with darker heavy grains in the troughs */
+   float big=.5f+.5f*sinf(6.28318f*(15*wy+3*wx+1.5f*fbm(x*4,y*4,4,3,401)));h=.06f+.075f*powf(big,1.5f)+.020f*rip+.05f*(fbm(x*3,y*3,3,3,8)+.3f)+.005f*g;c=mul(mixv(v(.40,.33,.22),v(.60,.51,.36),ss(.1f,.8f,big+.25f*mm)),.86f+.14f*rip+.20f*g);}
+  else if(T==5){ /* tilted beds of sandstone and mudstone, worn into ribs, with sand and cobbles caught between them */
+   float q=11*wy+4*wx+1.1f*fbm(x*3,y*3,3,4,411)+.16f*m,k=q-floorf(q),bed=h3(md((int)floorf(q),11),4,413);float rib=ss(0,.62f,k)*(1-ss(.80f,.97f,k));wor(wx*18,wy*18,18,421,&a,&b,&id);float joint=ss(.10f,.0f,b-a);
+   h=.12f+(.24f+.34f*bed)*rib*(1-.45f*joint)+.10f*m+.05f*ridg(wx*20,wy*20,20,4,423)+.022f*g;c=mixv(v(.125,.115,.085),v(.255,.215,.15),ss(-.3f,.5f,m+.8f*(bed-.5f)));c=mixv(c,v(.27,.125,.13),ss(.02f,.36f,mm)*.55f);c=mixv(c,v(.085,.095,.035),ss(.04f,.40f,fbm(x*19,y*19,19,4,97))*.70f);c=mul(c,(.74f+.5f*g)*(1-.4f*joint));
+   float sd=ss(.17f,.08f,h-.05f*m);h=mix(h,sh+.03f,sd);c=mixv(c,mul(sand,.62f),sd);}
   else{h=sh+.03f*fbm(x*8,y*8,8,3,9);c=sand;wor(wx*60,wy*60,60,201,&a,&b,&id);float r=h3(id,1,5),peb=(r<.10f+.22f*ss(.0,.35,m))?ss(.45f*(.4f+r*3),.1f,a):0;if(peb>0){h+=.05f*sqrtf(peb);V k=mixv(v(.12,.11,.10),v(.42,.38,.31),h3(id,4,5));c=mixv(c,k,ss(.05,.3,peb));}}
   ht[j*N+i]=h;al[j*N+i]=c;}
  static const V pocil[6]={{.44,.30,.14},{.40,.26,.13},{.50,.35,.20},{.43,.24,.20},{.34,.25,.13},{.47,.31,.24}},acro[6]={{.40,.29,.16},{.45,.35,.22},{.33,.25,.17},{.38,.30,.28},{.46,.33,.16},{.36,.31,.22}},pori[6]={{.42,.36,.15},{.36,.31,.13},{.46,.39,.22},{.40,.33,.28},{.33,.32,.15},{.48,.38,.18}},mont[4]={{.29,.17,.15},{.33,.20,.19},{.27,.19,.10},{.36,.24,.20}};
- int NC=T==0?3000:T==1?330:T==2?250:1050;
+ int NC=T==0?3000:T==1?330:T==2?250:T==3?1050:T==4?0:420;
  for(int c=0;c<NC;c++){float cx=h3(c,1,9)*S,cy=h3(c,2,9)*S;int ci=cx/S*N,cj=cy/S*N;float base=ht[(cj%N)*N+ci%N];float cp=fbm(cx/S*4,cy/S*4,4,3,301);float q=h3(c,4,9);int ty;float R;V col;
-  if(T==2){if(cp<.02f&&h3(c,8,9)<.93f)continue;ty=9;R=.16f+1.05f*powf(h3(c,5,9),2.6f);col=mixv(v(.095,.09,.085),v(.20,.18,.155),h3(c,6,9));base=.02f;}
+  if(T==2||T==5){if(cp<.02f&&h3(c,8,9)<.93f)continue;ty=9;R=.16f+1.05f*powf(h3(c,5,9),2.6f);col=mixv(v(.095,.09,.085),v(.20,.18,.155),h3(c,6,9));if(T==2)base=.02f;else{R*=.6f;base*=.8f;}}
   else{if(T!=0&&base<.45f)continue;if(T==0&&cp<-.06f&&h3(c,8,9)<.80f)continue;if(T==3&&cp<-.02f&&h3(c,8,9)<.8f)continue;float p1=T==0?.56f:T==1?.80f:.40f,p2=T==0?.68f:T==1?.82f:.45f,p3=T==0?.86f:T==1?1.f:.95f;ty=q<p1?0:q<p2?1:q<p3?2:3;int k=h3(c,6,9)*6;if(ty==0){R=.09f+.15f*h3(c,5,9);col=pocil[k];}else if(ty==1){R=.10f+.20f*h3(c,5,9);col=acro[k];}else if(ty==2){R=.12f+.60f*powf(h3(c,5,9),2.4f);col=pori[k];}else{R=.16f+.42f*h3(c,5,9);col=mont[k%4];}if(T==1)R*=.75f;col=mul(col,.78f+.4f*h3(c,7,9));if(h3(c,11,9)<(T==0?.10f:.05f))col=mixv(col,v(.30,.27,.19),.75f);if(T==0)base=cl(base,.02f,.45f);}
   int rp=R*1.45f/S*N+2;
 #pragma omp parallel for
