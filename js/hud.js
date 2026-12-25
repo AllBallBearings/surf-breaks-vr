@@ -16,16 +16,16 @@ export class Panel {
     const rows = [['spot', 'Break', b.name], ['size', 'Swell', `${SIZE_NAMES[cfg.size]}, ${b.sizes[cfg.size]} m`], ['dir', 'Direction', { natural: b.both ? 'Both ways' : 'Natural ' + (b.dir < 0 ? 'left' : 'right'), left: 'Lefts', right: 'Rights' }[cfg.dir]], ['assist', 'Help', ASSIST_NAMES[cfg.assist]], ['stance', 'Stance', cfg.stance === 'goofy' ? 'Goofy' : 'Regular'], ['comfort', 'Comfort vignette', cfg.comfort ? 'On' : 'Off'], ['tumble', 'Wipeouts', cfg.tumble ? 'Full spin' : 'Softer'], ['skin', 'Skin tone', String(cfg.skin + 1)], ['surfer', 'Surfer', cfg.surfer === 'female' ? 'Female' : 'Male'], ['dye', b.cold ? 'Wetsuit' : 'Suit', DYES[cfg.dye].name]];
     const names={time:'Light',clouds:'Clouds',wind:'Wind',start:'Takeoff',steer:'Steering'};
     for(const k of Object.keys(names))rows.push([k,names[k],label(k,cfg[k])]);
-    rows.push(['crowd','Boats',cfg.crowd?'On':'Off']);
+    rows.push(['crowd','Boats',cfg.crowd?'On':'Off'],['tips','Tips',cfg.tips?'On':'Off']);
     rows.forEach(([k,l,v],i)=>{
-      const x=i<8?16:520,y=16+i%8*62;
+      const x=i<9?16:520,y=14+i%9*56;
       if(this.hov===k){
-        c.fillStyle='rgba(105,255,217,.18)';c.beginPath();c.roundRect(x,y,488,58,12);c.fill();
+        c.fillStyle='rgba(105,255,217,.18)';c.beginPath();c.roundRect(x,y,488,52,12);c.fill();
       }
-      if(k==='dye'){c.fillStyle=DYES[cfg.dye].hex;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x+190,y+30,14,0,7);c.fill();c.stroke();}
-      this.text(l,x+13,y+40,`400 28px ${FT}`,'#b9d6d3','left');
-      this.text(v,x+471,y+40,`600 29px ${FT}`,'#fff','right');
-      this.hit.push([k,y,y+61,x,x+488]);
+      if(k==='dye'){c.fillStyle=DYES[cfg.dye].hex;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x+190,y+27,14,0,7);c.fill();c.stroke();}
+      this.text(l,x+13,y+37,`400 28px ${FT}`,'#b9d6d3','left');
+      this.text(v,x+471,y+37,`600 29px ${FT}`,'#fff','right');
+      this.hit.push([k,y,y+55,x,x+488]);
     });
     c.fillStyle = this.hov === 'go' ? '#ffd9a0' : '#77f5da'; c.beginPath(); c.roundRect(24, 530, W - 48, 88, 18); c.fill(); c.font = `600 42px ${FT}`; c.textAlign = 'center'; c.fillStyle = '#10272b'; c.fillText('Paddle out', W / 2, 588); this.hit.push(['go', 524, 624]); this.t.needsUpdate = true;
   }

@@ -17,7 +17,7 @@ import { LITE } from './device.js';
 import { DYES } from './suits.js';
 const $ = q => document.querySelector(q), V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), UP = V3(0, 1, 0), args = new URLSearchParams(location.search);
 // ---------- settings ----------
-const defaults = { spot: 'teahupoo', size: 1, dir: 'natural', assist: 0, stance: 'regular', comfort: true, tumble: false, surfer: 'male', skin: 1, dye: 0, sharp: 1,
+const defaults = { spot: 'teahupoo', size: 1, dir: 'natural', assist: 0, stance: 'regular', comfort: true, tumble: false, tips: true, surfer: 'male', skin: 1, dye: 0, sharp: 1,
   time:'day', clouds:'scattered', wind:'offshore', crowd:true, start:'lineup', steer:'blend' };
 export const cfg = {...defaults};
 const choices = { spot:Object.keys(BREAKS), size:[0,1,2],dir:['natural','left','right'],assist:[0,1,2],
@@ -31,16 +31,16 @@ for (const [k,d] of Object.entries(defaults)) {
   if ((choices[k] || [true,false]).includes(v)) cfg[k]=v;
 }
 const saveCfg = () => { try { localStorage.setItem('surf-breaks', JSON.stringify(cfg)); } catch { } };
-const ENV = { tahiti: { az: -98, el: 36, sun: [3.45, 3.12, 2.48], hor: [.94, 1.05, 1.27], zen: [.15, .30, .64], top: 25, haze: 0 }, oahu: { az: 80, el: 21, sun: [3.65, 3.02, 2.05], hor: [1.10, 1.13, 1.24], zen: [.15, .29, .60], top: 6.6, haze: .04 } };
+const ENV = { tahiti: { az: -98, el: 36, sun: [3.45, 3.12, 2.48], hor: [.94, 1.05, 1.27], zen: [.15, .30, .64], haze: 0 }, oahu: { az: 80, el: 21, sun: [3.65, 3.02, 2.05], hor: [1.10, 1.13, 1.24], zen: [.15, .29, .60], haze: .04 } };
 // The outer coasts share the O'ahu sky: a low winter sun over the surfer's right shoulder, which is south at Nazare and Mavericks and west at Jaws.
-Object.assign(ENV, { maui: { ...ENV.oahu, top: 8.6, haze: .05 }, nazare: { ...ENV.oahu, top: 3.6, haze: .10 }, california: { ...ENV.oahu, top: 5.2, haze: .16 } });
+Object.assign(ENV, { maui: { ...ENV.oahu, haze: .05 }, nazare: { ...ENV.oahu, haze: .10 }, california: { ...ENV.oahu, haze: .16 } });
 // ---------- renderer ----------
 // one filmic curve for everything, custom shaders and standard materials alike
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', 'vec3 CustomToneMapping( vec3 c ) { c*=toneMappingExposure*.60; c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); return clamp(c,0.,1.); }');
 const R = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: args.has('test') });
 R.toneMapping = THREE.CustomToneMapping; R.setPixelRatio(Math.min(devicePixelRatio, args.has('test') ? 1 : 1.75)); R.xr.enabled = true; R.xr.setReferenceSpaceType('local-floor'); R.info.autoReset = true;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(78, 1, .06, 6500), rig = new THREE.Group(); rig.add(cam); scene.add(rig);
-const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: { value: null }, tN: { value: null }, tWW: { value: null }, tLace: { value: null }, uBI: { value: new THREE.Matrix4() }, uBD: { value: new THREE.Vector4(.99, .245, 0, 0) }, tReef: { value: null }, tCau: { value: null }, tSky: T, tSplash: { value: null }, tShred: { value: null }, tSim: { value: null }, tTrk: { value: null }, tBoil: { value: null }, tFo: { value: null }, tDi: { value: null }, uFo: { value: new THREE.Vector4(0, 0, 1, 0) }, uW3: { value: [] }, uT: { value: 0 }, uUnder: { value: 0 }, uMurk: { value: 0 }, uW0: { value: [] }, uW1: { value: [] }, uW2: { value: [] }, uReef: { value: new THREE.Vector4() }, uTint: { value: V3(1, 1, 1) }, uSunDir: { value: V3() }, uSunCol: { value: V3() }, uHor: { value: V3() }, uZen: { value: V3() } };
+const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: { value: null }, tN: { value: null }, tWW: { value: null }, tLace: { value: null }, uBI: { value: new THREE.Matrix4() }, uBD: { value: new THREE.Vector4(.99, .245, 0, 0) }, tReef: { value: null }, tCau: { value: null }, tSky: T, tSplash: { value: null }, tShred: { value: null }, tSim: { value: null }, tTrk: { value: null }, tBoil: { value: null }, tFo: { value: null }, tDi: { value: null }, uFo: { value: new THREE.Vector4(0, 0, 1, 0) }, uW3: { value: [] }, uT: { value: 0 }, uUnder: { value: 0 }, uMurk: { value: 0 }, uW0: { value: [] }, uW1: { value: [] }, uW2: { value: [] }, uReef: { value: new THREE.Vector4() }, uTint: { value: V3(1, 1, 1) }, uSilt: { value: new THREE.Vector4() }, uSiltIn: { value: new THREE.Vector2() }, uFroth: { value: 0 }, uSunDir: { value: V3() }, uSunCol: { value: V3() }, uHor: { value: V3() }, uZen: { value: V3() } };
 Object.assign(U,{
   uChop:{value:Array.from({length:BANDS},()=>new THREE.Vector4())},
   uWind:{value:new THREE.Vector4()},uWeather:{value:new THREE.Vector4()},uLand:{value:V3()},
@@ -74,7 +74,9 @@ async function loadBoil() { // 32 looping frames of whitewater, unpacked from on
   for (let f = 0; f < 32; f++) d.set(g.getImageData(f % 8 * 256, (f >> 3) * 256, 256, 256).data, f * 262144); const t = new THREE.DataArrayTexture(d, 256, 256, 32); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; tick(); return t;
 }
 const envCache = {}, dayskies = {}; let envKey, revision=0;
-async function loadEnv(n) { if (envCache[n]) return envCache[n]; const e = ENV[n], own = n === 'tahiti' || n === 'oahu', [sky, mtn, shore] = await Promise.all([dayskies[own ? n : 'oahu'] ||= tex(`sky_${own ? n : 'oahu'}.webp`, { srgb: 1, clamp: 1 }), tex(`mtn_${n}.webp`, { srgb: 1, clamp: 1, an: 4 }), own ? tex(`shore_${n}.webp`, { srgb: 1, clamp: 1, an: 4 }) : null]); return envCache[n] = { ...e, sky, mtn, shore }; }
+// How far up each backdrop picture reaches, in degrees. The same numbers are in tools/bake-land.py.
+const LAND = { tahiti: 26, oahu: 13, waimea: 13, sunset: 10, nazare: 9, maui: 17, california: 10 };
+async function loadEnv(n, land = n) { const id = n + land; if (envCache[id]) return envCache[id]; const e = { ...ENV[n], top: LAND[land] }, own = n === 'tahiti' || n === 'oahu', [sky, mtn, shore] = await Promise.all([dayskies[own ? n : 'oahu'] ||= tex(`sky_${own ? n : 'oahu'}.webp`, { srgb: 1, clamp: 1 }), tex(`mtn_${land}.webp`, { srgb: 1, clamp: 1, an: 4 }), own ? tex(`shore_${n}.webp`, { srgb: 1, clamp: 1, an: 4 }) : null]); return envCache[id] = { ...e, sky, mtn, shore }; }
 const reefCache = {}; const loadReef = async k => reefCache[k] ||= await tex(`reef_${k}.webp`, { srgb: 1 });
 const skies = {};
 function applyEnv(e, sky) {
@@ -91,23 +93,26 @@ let watching=false;
 let W, S, mode = 'menu', auto = true, hero = 0, tm = 0, msg = null, flow = { t: 0 }, yaw = 0, look = { y: 0, p: -.08 }, stats = { rides: 0, barrel: 0, speed: 0, score: 0 }; try { Object.assign(stats, JSON.parse(localStorage.getItem('surf-breaks-best') || '{}')); } catch { }
 const eye = { h: .8, x: -.16, over: 0 }, axis = V3(0, 1, 0), pointer = { sx: 0, stand: 1.6, max: 0, cx: 0, cz: 0, low: 9, hy: 1.6, hv: 0 }, input = { paddle: 0, turn: 0, sit: false, duck: false, popup: false, lean: 0, trim: 0, crouch: 0, stall: 0, hit: false, keepProne: false }, keys = {}; let coached = false, wantPop = 0, hitT = 0, under = 0, shake = 0, carveSndT = 0;
 const touch = matchMedia('(pointer:coarse)').matches, K = (k, t) => touch ? t : k;
-const say = (big, small = '', dur = 4) => { msg = { big, small, t: dur }; panel.message(big, small); const e = $('#say'); e.innerHTML = ''; const b = document.createElement('b'); b.textContent = big; const s = document.createElement('span'); s.textContent = small; e.append(b, s); e.classList.add('on'); };
+// Everything said while playing is a tip, a prompt or a description, so all of it goes quiet with the tips off. Results still show.
+const say = (big, small = '', dur = 4) => { if (!cfg.tips) return; msg = { big, small, t: dur }; panel.message(big, small); const e = $('#say'); e.innerHTML = ''; const b = document.createElement('b'); b.textContent = big; const s = document.createElement('span'); s.textContent = small; e.append(b, s); e.classList.add('on'); };
 const hush = () => { msg = null; panel.clear(); $('#say').classList.remove('on'); };
 const dress=()=>rider.wear(cfg.surfer,cfg.skin,cfg.dye,!!BREAKS[cfg.spot].cold);
 async function setup() {
   const stamp=++revision, spot=cfg.spot, b=BREAKS[spot];
   const skyName=cfg.clouds==='squall'?'squall':cfg.time==='day'?null:cfg.time;
-  const [e,rf,sky]=await Promise.all([loadEnv(b.env),loadReef(b.floor||spot),
+  const [e,rf,sky]=await Promise.all([loadEnv(b.env,b.land),loadReef(b.floor||spot),
     skyName?(skies[skyName] ||= tex('sky_'+skyName+'.webp',{srgb:1,clamp:1})):null,dress()]);
   if(stamp!==revision)return;
   U.tReef.value=rf;
-  const key=[b.env,cfg.time,cfg.clouds].join('/');
+  const key=[b.env,b.land,cfg.time,cfg.clouds].join('/');
   if(envKey!==key){applyEnv(e,sky||e.sky);envKey=key;}
   rider.look(b,b.long||b.sections==='drop'?1.32:1);
-  U.uTint.value.set(...b.tint);
   lineup();
 }
 function lineup() { W = new Waves(cfg.spot, cfg.size, cfg.dir, cfg.wind);
+  const b=W.b,worse=[.75,1,1.3][cfg.size];
+  U.uTint.value.set(...b.tint);U.uSilt.value.set(...b.mud,Math.min(.6,b.silt[0]*worse));U.uSiltIn.value.set(Math.min(.92,b.silt[1]*worse),b.silt[2]);
+  U.uFroth.value=clamp((W.H-4)/13*b.churn,0,1);
   W.chop.forEach((v,i)=>U.uChop.value[i].set(...v));
   U.uWind.value.set(...W.wind.air,W.wind.rough,W.wind.lift);
    S = new Surfer(W, auto ? 0 : cfg.assist); const d = W.dir; S.h = [Math.cos(2.35), 0, -Math.sin(2.35) * d]; yaw = rigYaw(S.h); look.y = 0; look.p = -.06; foam.reset(); world.setBreak(W.b, d, cfg.crowd); wipe.stop(); U.uMurk.value = 0; U.uReef.value.set(W.b.depth, W.b.lagoon, W.zEnd, d); mode = 'play'; flow = { t:0,told:{},easy: !auto&&cfg.start==='drop' };
@@ -168,13 +173,13 @@ function onEvent(e) {
     } else result(false);
     S.set('wipe'); flow.t = 0; mode = 'wipe'; flow.why = a;
     const why = /falls/i.test(a) ? 'falls' : /foam/i.test(a) ? 'foam' : 'lip';
-    bodyQ.setFromAxisAngle(UP, yaw); wipe.start(S, W, eyeW, bodyQ, why, isXR() ? cfg.tumble : true); wipe.bq.copy(boardRoot.quaternion); wipe.u.uSteps.value.set(isXR() ? 7 : 14, isXR() ? .4 : .5); hush(); buzz(1, 500);
+    bodyQ.setFromAxisAngle(UP, yaw); wipe.start(S, W, eyeW, bodyQ, why, isXR() ? cfg.tumble : true, auto); wipe.bq.copy(boardRoot.quaternion); wipe.u.uSteps.value.set(isXR() ? 7 : 14, isXR() ? .4 : .5); hush(); buzz(1, 500);
     if (why !== 'falls') { snd.splash(); snd.thud(1); burst(40); } else { snd.splash(); snd.hit(.95, 700, 1.1, 'bandpass', .4, 2600); burst(32); }
   }
   if (k === 'done') { S.set('out'); flow.t = 0; flow.phase = 'glide'; mode = 'out'; W.shelter(Math.max(CALM, S.pos[0]), S.wave); result(true); }
 }
 function result(made) { const r = S.ride; if (auto || !r) return; const sc = Math.round(r.score * (made ? 1 : .6)), km = Math.round(r.top * 3.6), rec = r.barrel > stats.barrel && r.barrel > .5; stats.rides++; stats.barrel = Math.max(stats.barrel, r.barrel); stats.speed = Math.max(stats.speed, km); stats.score = Math.max(stats.score, sc); try { localStorage.setItem('surf-breaks-best', JSON.stringify(stats)); } catch { } const mvTxt = r.moves?.length ? `${r.moves.join(' · ')} · ` : ''; flow.res = [made ? (rec ? 'Longest barrel yet' : r.barrel > 6 ? 'Wave of the day' : 'Made it') : 'Held down', [[r.H.toFixed(1) + ' m', 'face'], [r.barrel.toFixed(1) + ' s', 'barrel'], [km + ' km/h', 'top speed'], [String(sc), 'score']], made ? `${mvTxt}Best barrel ${stats.barrel.toFixed(1)} s · best score ${stats.score}` : flow.why]; flow.shown = false; }
-function showResult() { const [h, rows, foot] = flow.res; const tip = mode === 'out' && S.pos[0] > CALM ? isXR() ? 'Pull a stick back to stay inside · Paddle to go back out' : K('S stays inside · W paddles back out', 'Stay rests here · Paddle goes back out') : ''; panel.result(h, rows, foot, tip); const e = $('#say'); e.innerHTML = ''; const b = document.createElement('b'); b.textContent = h; const s = document.createElement('span'); s.textContent = rows.map(r => r[0] + ' ' + r[1]).join('  ·  ') + (foot ? '\n' + foot : '') + (tip ? '\n' + tip : ''); e.append(b, s); e.classList.add('on'); msg = { t: 99 }; flow.shown = true; }
+function showResult() { const [name, rows, note] = flow.res, h = name === 'Held down' && flow.up ? `Held down ${Math.round(flow.up)} s` : name, foot = cfg.tips ? note : ''; const tip = cfg.tips && mode === 'out' && S.pos[0] > CALM ? isXR() ? 'Pull a stick back to stay inside · Paddle to go back out' : K('S stays inside · W paddles back out', 'Stay rests here · Paddle goes back out') : ''; panel.result(h, rows, foot, tip); const e = $('#say'); e.innerHTML = ''; const b = document.createElement('b'); b.textContent = h; const s = document.createElement('span'); s.textContent = rows.map(r => r[0] + ' ' + r[1]).join('  ·  ') + (foot ? '\n' + foot : '') + (tip ? '\n' + tip : ''); e.append(b, s); e.classList.add('on'); msg = { t: 99 }; flow.shown = true; }
 // The ride is over: loose arms, a squat, then sit astride. After a rest the surfer paddles back out alone, unless told to stay.
 const CALM = 100, GLIDE = 1.5, SQUAT = .8, SETTLE = .9; // closer to the reef than CALM metres, waves still arrive with size
 function wind(dt) {
@@ -338,11 +343,12 @@ function frameStep(dt, frame) {
   if (mode === 'wipe') { flow.t += dt; input.swim = input.paddle;
     for (const e of wipe.step(dt, input)) { const lbl = foam.u.uHit.value;
       if (e === 'impact' || e === 'dunk') { snd.splash(); snd.thud(e === 'impact' ? 1.2 : .8); buzz(1, 450); S.pos = wipe.p.toArray(); burst(26); lbl.set(wipe.p.x, wipe.p.z, 1, 2.6); }
+      if (e === 'second') { snd.splash(); snd.thud(1.1); buzz(.9, 600); lbl.set(wipe.p.x, wipe.p.z, 1, 4); }
       if (e === 'air') { snd.hit(.8, 1500, .7, 'bandpass', .4, 500); buzz(.4, 200); }
       if (e === 'reef') { snd.reef(); buzz(1, 300); }
-      if (e === 'surface') { snd.gasp(); snd.hit(.8, 1800, .9, 'lowpass', .3, 300); buzz(.6, 160); S.pos = wipe.p.toArray(); burst(16); flow.up = flow.t; lbl.set(wipe.p.x, wipe.p.z, 1, 1.8); } }
+      if (e === 'surface') { snd.gasp(); snd.hit(.8, 1800, .9, 'lowpass', .3, 300); buzz(.6, 160); S.pos = wipe.p.toArray(); burst(16); flow.up = flow.t; lbl.set(wipe.p.x, wipe.p.z, 1, 1.8 + 2.6 * wipe.sev); } }
     S.v = wipe.v.toArray(); S.pos = wipe.p.toArray(); S.X = wipe.p.x; S.z = wipe.p.z; under = wipe.under ? 1 : 0; snd.under(wipe.under ? wipe.power : 0); if (wipe.under && Math.random() < wipe.power * dt * 14) buzz(.3 + .7 * Math.random(), 60 + 90 * Math.random()); if (wipe.under && Math.random() < wipe.power * dt * 2.2) snd.thud(.3 + .5 * Math.random());
-    if (flow.up && flow.t > flow.up + .5 && !flow.shown && !auto) showResult(); if ((flow.up && flow.t > flow.up + (auto ? 1.2 : 4.6)) || flow.t > 13 || (!auto && wantPop > 0 && flow.t > 2.5)) { wantPop = 0; flow.t = -99; flow.up = 0; blink(() => { hush(); lineup(); }, 1.8); } }
+    if (flow.up && flow.t > flow.up + .5 && !flow.shown && !auto) showResult(); if ((flow.up && flow.t > flow.up + (auto ? 1.2 : 4.6 + 2.4 * wipe.sev)) || flow.t > 4 + 9 * wipe.k || (!auto && wantPop > 0 && flow.t > 2.5)) { wantPop = 0; flow.t = -99; flow.up = 0; blink(() => { hush(); lineup(); }, 1.8); } }
   if (mode === 'play' && S.state !== 'ride' && (S.pos[0] > 48 || S.pos[0] < -92) && !fade.cb) blink(() => { lineup(); if (!auto) say('Back in the lineup', '', 2); }, 2);
   push();
   sunlight.step(W.t,S.s);
@@ -399,7 +405,7 @@ function frameStep(dt, frame) {
   const st = S.state, target = st === 'sit' ? .84 : st === 'prone' ? .44 - .16 * duck : st === 'wipe' ? .4 : 0; axis.lerp(tmp.set(0, 1, 0).lerp(Y, st === 'ride' ? .42 : .15).normalize(), 1 - Math.exp(-dt * 7)); let ey;
   if (xr) { const seated = Math.max(0, 1.52 - pointer.max); ey = st === 'ride' || st === 'out' ? pointer.hy + seated - Math.max(0,.40*input.crouch-(pointer.max-pointer.hy)) : target + (pointer.hy - pointer.max) * (st === 'sit' ? .6 : 1) * 0 + clamp(pointer.hy - (pointer.ref ?? pointer.hy), -.16, .5); if (pointer.st !== st) { pointer.st = st; pointer.ref = pointer.hy; } pointer.ref = mix(pointer.ref, pointer.hy, dt * .35); } else ey = st === 'ride' || st === 'out' ? 1.50 - .42 * input.crouch - .10 * Math.abs(S.lean || 0) : target;
   eye.h += (ey - eye.h) * (1 - Math.exp(-dt * (xr && st === 'ride' ? 9 : 6))); if (xr && st === 'ride' && Math.abs(ey - eye.h) < .12) eye.h = ey;
-  let gy; if (st === 'ride') { const down = rigYaw([0, 0, S.wave.dir]), hy = rigYaw([hd[0], 0, hd[2]]), k = S.barrel ? .84 : .58; let d = down - hy; d = Math.atan2(Math.sin(d), Math.cos(d)); gy = hy + d * k; } else gy = rigYaw([hd[0], 0, hd[2]]); if (mode !== 'wipe') { let d = gy - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const yawSp = st === 'ride' ? 1.5 : 2.8; yaw += clamp(d * (st === 'ride' ? 3.0 : 5.0), -yawSp, yawSp) * dt; }
+  let gy; if (st === 'ride') { const down = rigYaw([0, 0, S.wave.dir]), hy = rigYaw([hd[0], 0, hd[2]]), k = S.barrel ? .84 : mix(.58, isXR() ? .45 : .22, S.cut || 0); let d = down - hy; d = Math.atan2(Math.sin(d), Math.cos(d)); gy = hy + d * k; } else gy = rigYaw([hd[0], 0, hd[2]]); if (mode !== 'wipe') { let d = gy - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const yawSp = st === 'ride' ? 1.5 + (isXR() ? 0 : 1.1 * (S.cut || 0)) : 2.8; yaw += clamp(d * (st === 'ride' ? 3.0 : 5.0), -yawSp, yawSp) * dt; }
   eyeW.set(boardRoot.position.x, boardRoot.position.y, boardRoot.position.z).addScaledVector(Y, .03).addScaledVector(axis, eye.h); eye.x += ((st === 'sit' ? -.16 : st === 'prone' ? .12 + .08 * duck : 0) - eye.x) * (1 - Math.exp(-dt * 8)); eyeW.addScaledVector(X, eye.x);
   // Underwater detection during duck dive: look up through the roaring turquoise wave & whitewater vortex overhead!
   if (mode !== 'wipe') {
@@ -580,7 +586,7 @@ function loadError(e){
   $('#note').textContent='Could not load this break. '+e.message;
 }
 async function boot() {
-  resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env), loadReef(BREAKS[cfg.spot].floor || cfg.spot), rider.load(tex, cfg.surfer).then(tick),loadRipples(),tex('grove.webp',{srgb:1,an:4}).then(t=>U.tGrove.value=t)]);
+  resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env,BREAKS[cfg.spot].land), loadReef(BREAKS[cfg.spot].floor || cfg.spot), rider.load(tex, cfg.surfer).then(tick),loadRipples(),tex('grove.webp',{srgb:1,an:4}).then(t=>U.tGrove.value=t)]);
   setTable(buf); [U.tA.value, U.tB.value, U.tC.value] = waveTextures(buf); U.tN.value = water; U.tLace.value = lace; U.tWW.value = ww; U.tCau.value = cau; U.tSplash.value = spl; U.tShred.value = shr; U.tBoil.value = boil; [U.tSim.value, U.tTrk.value] = simTextures(...simB); bodyRoot.add(rider.group, rider.cord, rider.cuff); buildUI(); await setup(); $('#load').classList.add('off'); $('#ui').classList.remove('off');
   const vr = $('#vr'), ok = await navigator.xr?.isSessionSupported?.('immersive-vr').catch(() => false); if (ok) vr.onclick = enterVR; else { vr.disabled = true; $('#note').textContent = 'For VR, open this page in the Meta Quest Browser.'; } $('#watch').onclick=async()=>{
     watching=true;resize();hush();$('#ui').classList.add('off');

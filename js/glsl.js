@@ -67,6 +67,19 @@ Srf surf(float X,float z,int i){
   }
   s.N=normalize(cross(TZ,s.TX));return s;}
 `;
+// Suspended matter: thin at the break, thicker toward the shore, in drifting tongues.
+export const SILT = `
+uniform vec4 uSilt; uniform vec2 uSiltIn; // colour, density at the break; density at the shore, where it starts
+float silt(vec2 q){float n=sin(q.y*.021+2.*sin(q.x*.017))*sin(q.y*.0083+q.x*.012+1.7);return min(mix(uSilt.w,uSiltIn.x,ss(uSiltIn.y,uSiltIn.y+190.,q.x+45.*n)),.95);}
+`;
+// Foam lying on the water: what every wave leaves where it broke, and the wash that never quite clears close to shore. uFroth is how heavy the day is.
+export const WAKE = `
+uniform float uFroth;
+float wash(vec2 q){float n=sin(q.y*.047+1.3*sin(q.x*.031))*sin(q.x*.052+q.y*.019+uT*.05)+.5*sin(q.y*.13+q.x*.09);return (.16+.62*uFroth)*ss(150.,310.,q.x+24.*n)*ss(-.9,.7,n+uFroth*.8);}
+float wake(float X,float z){float tr=0.;for(int k=0;k<${NW};k++){float b=uW0[k].x-X-uW0[k].z*.5;float q=phs(k,z);tr=max(tr,ss(.62,.85,q)*uW2[k].x*step(0.,b)*exp(-max(0.,b)/(uW0[k].z*(8.+12.*uFroth)))*mix(1.,.80,ss(.3,2.5,b/uW0[k].z)));}
+  float n=sin(z*.061+1.7*sin(X*.043))*sin(X*.071+z*.023);return max(tr*(.93+.16*n)*ss(-85.,-15.,X),wash(vec2(X,z)));} // solid just behind the wave, then opening into lace; nothing out past the reef where no wave has broken
+
+`;
 export const BATHY = `
 uniform vec4 uReef; // depth on the reef, lagoon depth, channel z, dir
 float bathy(vec2 q){float n=sin(q.x*.05+1.3)*sin(q.y*.043)+.5*sin(q.x*.13+q.y*.09);

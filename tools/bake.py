@@ -10,9 +10,7 @@ Image.fromarray(np.fromfile('/tmp/whitewater.raw',np.uint8).reshape(1024,1024,4)
 for i,n in enumerate(('teahupoo','pipeline','waimea','sunset','sand','ledge')): Image.fromarray(np.fromfile(f'/tmp/reef{i}.raw',np.uint8).reshape(2048,2048,4)).save(A+f'reef_{n}.webp',quality=82,exact=True)
 for s in('tahiti','oahu'):
     Image.fromarray(raw('sky_'+s,4096,1024,3)).save(A+f'sky_{s}.webp',quality=90)
-    m=raw('mtn_'+s,6144,960,4); 
-    if s=='oahu': m=np.asarray(Image.fromarray(m[480:]))
-    Image.fromarray(m).save(A+f'mtn_{s}.webp',quality=88,exact=True)
+    # the mountains now come from real elevation, see bake-land.py
 # ---- shoreline ----
 def shore(name,style,sun,amb,dirx):
     W,H,S=8192,128,3; mpp=2200/W/S; w,h=W*S,H*S

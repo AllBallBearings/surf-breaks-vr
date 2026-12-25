@@ -76,3 +76,42 @@ Each new break is a simplified version of what its sea floor does to the swell. 
 - Not yet tried on a headset: the two-column menu with 16 rows, the squat and sit with tracked hands, and frame rate at the new shores.
 
 References: [Praia do Norte](https://en.wikipedia.org/wiki/Praia_do_Norte_(Nazar%C3%A9)), [the North Canyon](https://surfsimply.com/magazine/the-riders-of-the-north-canyon), [Fort of São Miguel Arcanjo](https://en.wikipedia.org/wiki/Fort_of_S%C3%A3o_Miguel_Arcanjo), [Pe‘ahi](https://en.wikipedia.org/wiki/Peahi,_Hawaii), [NASA on Maui's waves](https://science.nasa.gov/earth/earth-observatory/mauis-iconic-waves-149818), [Mavericks](https://en.wikipedia.org/wiki/Mavericks_Beach) and [mapping of the Mavericks reef](https://sanctuarysimon.org/2007/05/high-resolution-mapping-of-mavericks/).
+
+## Fifth pass: shorelines, water color, foam, turns and hold-downs
+
+- **Shores.** `js/headland.js` now follows a line of points along the water, so a headland can stand out with a bay behind it. Nazaré has Praia do Norte on the surfer's left, the lighthouse on a narrow point close by on the right, and the town beach set back beyond it. The coasts at Nazaré, Jaws and Mavericks run on until haze hides them, so no cliff ends in a cut edge. All seven breaks have moving lines of surf and rocks at the waterline.
+- **Water.** Each break has its own clean-water color and a haze of sand or soil that thickens toward shore and with the swell. The colors are judged by eye from descriptions, not measured.
+- **Foam.** Foam stays longer and covers more on bigger days and at heavier breaks (`churn`). At Code Red you come up into it.
+- **Turns.** Before this pass the board could not turn past the beach direction, so a cutback was impossible. The turn now continues round while the shoulder is open, and is held back near the pocket.
+- **Hold-downs.** Time and depth depend on wave height, the break and how you fell. The bottom limits the depth. In the worst ones the next wave goes over you too.
+- **Checked on a computer:** the five test scripts, every break with both water shaders, a phone-sized page and the drawn headset menu. On a Mac the frame time matched the previous build at Nazaré and Jaws, with 14% more triangles at Nazaré.
+- **Not yet tried on a headset:** frame rate, the 17-row menu, a cutback by leaning, and how a 20-second hold-down feels.
+- From high above, the surf lines near shore show a repeating pattern. It is not noticeable from the water.
+
+### The land behind each break
+
+`tools/bake-land.py` draws every backdrop from real elevation, seen from a point in the lineup and facing the real way inland. The colour of the ground comes from satellite photographs of the same place, so forest, pasture, farmland and towns lie where they really do. Cloud in the photographs is cut out and filled from the land around it.
+
+| Break | Facing | What you see | Real height above the horizon | Raised by |
+|---|---|---|---|---|
+| Teahupo'o | 30° | The walls and peaks of Tahiti Iti, with Tahiti Nui far to the left | up to 11° | 2.0 |
+| Pipeline | 137° | The Pupukea bluff, about 140 m high and 900 m away, with the Waianae range to the right | about 8° | 1.25 |
+| Waimea | 122° | Lower bluffs either side of the valley, and Ka'ala to the right | about 4° | 1.25 |
+| Sunset | 150° | The bluff, then the Waianae range | about 5.5° | 1.35 |
+| Nazaré | 102° | The plateau of Sitio, low pine country, and the hills behind the town bay | about 6° | 1.45 |
+| Jaws | 180° | Haleakala, 26 km due inland, with the West Maui Mountains to the right | 6.5° | 2.15 |
+| Mavericks | 75° | Montara Mountain to the left and the Santa Cruz Mountains to the right | about 4° | 1.8 |
+
+- Far land is raised on purpose. At true scale the cliffs at Jaws hide most of Haleakala, and mountains look smaller on a screen than they feel.
+- Trade-wind cloud lies on Haleakala between about 900 and 2,050 m, below the usual inversion near 2,100 m, so the summit stands clear. Tahiti Iti has cloud on its tops.
+- Brightness, green and haze were then set against photographs taken from the ground:
+  - The bluff at Waimea: dark scrub, red to green about 2 to 3. Satellite pictures show forest greener than that, so the baker limits it.
+  - Montara Mountain: dark olive chaparral, not dry grass. Its far ridges, and the Waianae range from Sunset Beach, turn blue with distance.
+  - Haleakala: a pale blue mountain standing clear above a belt of white cloud.
+  - The Maui coast near Jaws and the bluff at Pillar Point: the rock in `js/headland.js` was too orange. It is now dark red-brown basalt under more green, and grey-brown mudstone.
+  - Hills in the game are still paler than in the photographs, by about a quarter at Montara and more at Waimea, partly because the game adds its own haze over the backdrop.
+  - No sunny photograph of the mountains from the water at Teahupo'o was found, so its light and haze are still judged by eye.
+- The three O'ahu breaks used to share one backdrop. Each now has its own (`land` in `js/breaks.js`). `LAND` in `js/main.js` must match `top` in the baker.
+- The splash where the lip lands now fades in with its own height. It used to snap to solid white along a straight line on big waves.
+
+References: [Waimea Bay](https://en.wikipedia.org/wiki/File:WaimeaBay.jpg), [Haleakala from the Big Island](https://en.wikipedia.org/wiki/File:Haleakal%C4%81_as_seen_from_Big_Island,_Hawaii.jpg), [Pillar Point](https://en.wikipedia.org/wiki/File:Pillar_Point.jpg), [Haleakala cloud and inversion](https://www2.hawaii.edu/~dennis/GeoBook/chapter_3/local.htm), [mountains behind Teahupo'o](https://www.traveller.com.au/breaks-with-tradition-1umoi), [Pupukea](https://www.hawaiilife.com/blog/oahu-north-shore-pupukea-gods-country/), [Monte de Sao Bartolomeu](https://www.waymarking.com/waymarks/wmD0F3_Monte_de_S_Bartolomeu_SBrs_Nazar_Leiria_Portugal).

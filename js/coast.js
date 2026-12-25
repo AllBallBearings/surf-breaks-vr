@@ -67,7 +67,7 @@ export function kit(U,seed,arc) {
       }`,
     fragmentShader:`
       uniform vec3 uSunCol,uHor,uZen,uSunDir;uniform sampler2D tN,tGrove,tWW,tLace;
-      uniform float uT;
+      uniform float uT,uFroth;
       varying vec3 c,p,data;
       void main(){
         vec3 V=cameraPosition-p;
@@ -85,6 +85,14 @@ export function kit(U,seed,arc) {
           float light=tile<4.?.20+.46*abs(dot(N,uSunDir)):.26+.39*coord.y;
           light*=.86+.27*sin(p.z*.47+p.x*.64);
           col*=t.rgb*(.59*amb+light*uSunCol*.60);
+        }else if(data.x<-3.5){
+          // Surf at the edge: broken lines rolling in over a lace of old foam, thicker against the land and on a heavier day.
+          float u=data.y,a=texture2D(tWW,vec2(data.z*.055,uT*.006)).b,b=texture2D(tLace,p.xz*.034+vec2(uT*.006,0.)).r,k=texture2D(tLace,p.xz*.13).g;
+          float line=fract(u*1.7-uT*.055+1.9*a),crest=smoothstep(.62,.93,line)*smoothstep(1.,.95,line);
+          float cover=crest*(.35+.65*u)+smoothstep(.55,1.,u+.35*(a-.5))*.62+.22*uFroth*u;
+          edge=smoothstep(.50,.72,cover*(.72+.45*uFroth)+.62*(b*.6+k*.4)-.06)*smoothstep(0.,.22,u);
+          if(edge<.03)discard;
+          col=(.60*amb+.30*uSunCol)*(.80+.28*k);
         }else{
           vec2 q=p.xz+vec2(p.y*.85,p.y);
           vec3 grain=texture2D(tN,q*.23).xyz;
@@ -100,7 +108,7 @@ export function kit(U,seed,arc) {
               col*=(.66+.44*bed+.14*stain)*(.72+.56*grain.x);col=mix(col,vec3(.055,.075,.022),.34*moss*smoothstep(5.,14.,p.y));
               float wet=1.-smoothstep(1.6,6.4,p.y+3.*coarse.b);
               col*=1.-.60*wet;
-              col*=amb*(.40+.42*up)+uSunCol*(.09+.36*facet);
+              col*=amb*(.40+.42*up)+uSunCol*(.13+.25*facet);
               float surge=1.1+.9*sin(p.z*.043+uT*.41)+.5*sin(p.x*.071-uT*.63);
               float white=1.-smoothstep(surge*.4,surge+1.5,p.y-1.8*coarse.b);
               col=mix(col,.62*amb+.24*uSunCol,white*smoothstep(.18,.75,flecks+.5*coarse.b-.12));
@@ -190,6 +198,21 @@ export function coast(U,tahiti) {
     last=row;
   }
 
+  // Lines of surf on the water in front of the sand, and rock shelves for them to break over.
+  let surf;
+  for(let i=0;i<=480;i++){
+    const a=(i/240-1)*arc,s=a*(tahiti?443:372),w=tahiti?26:44;
+    const f=[0,.5,1].map(t=>{const [x,z]=point(a,1.5-w*(1-t));return vertex(x,.30+.10*t,z,'#ffffff',1,-4,t,s*.1);});
+    if(surf)for(let j=1;j<3;j++)quad(surf[j-1],f[j-1],f[j],surf[j]);
+    surf=f;
+  }
+  for(let i=0;i<(tahiti?26:34);i++){
+    const a=(2*r()-1)*arc*.95,n=4+Math.floor(7*r());
+    for(let k=0;k<n;k++){
+      const [x,z]=point(a+(r()-.5)*.05,2-13*r()*r()),h=.5+1.7*r()*r();
+      rock(x,z,h*1.7,h*(.45+.4*r()));
+    }
+  }
   const crown=(a,offset,...rest)=>crownAt(...point(a,offset),a,...rest);
   // Anchor the broadleaf tiers with a darker, overlapping band of thicket.
   for(let i=0;i<310;i++){
