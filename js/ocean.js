@@ -40,9 +40,10 @@ void main(){
   // travelling. Everything above that is airborne water, which spray.js draws as haze.
   float up=0.; if(s.p>.555&&s.hs>.05&&s.xi>-.9){float wx=uW0[w].x+wobv(w,z),xs=(P.x-wx)/H,k=max(ss(1.0,1.12,s.xi),ss(.80,.88,s.p)*ss(.35,.8,xs))*ss(2.88,2.5,xs)*s.hs*mix(.55,1.,max(uW1[w].y,ss(.7,.85,s.p)))*ss(.46,.95,simAge(w,z));
     if(k>.01){float n=textureLod(tWW,vec2(z/(1.9*H)+uT*.021,xs*.21-uT*.05),4.).b,rag=.45+1.1*n,e=.05,soft=mix(.10,.34,uW1[w].y);
-      float za=simH(w,xs,z+.07*H),zc=simH(w,xs,z-.07*H),h0=(.5*simH(w,xs,z)+.25*(za+zc))*k,h=soft*h0/(1.+1.15*h0)*rag*H,d=h-P.y,m=ss(-.05*H,.06*H,d);
+      float za=simH(w,xs,z+.07*H),zc=simH(w,xs,z-.07*H),h0=(.5*simH(w,xs,z)+.25*(za+zc))*k,h=soft*h0/(1.+1.15*h0)*rag*H,d=h-P.y,
+        thin=ss(.03,.42,h0*rag),m=ss(-.05*H,.06*H,d)*thin; // the trough lies below sea level, so without this the first drops would fill it to the brim along a straight line
       if(m>0.){float g=soft/((1.+1.15*h0)*(1.+1.15*h0))*rag,hx=(simH(w,xs+e,z)-simH(w,xs-e,z))*k*g/(2.*e),hz=(za-zc)*k*g/.14;
-        up=max(d,0.)*m;P+=vec3(.95,1.,0.)*up;s.N=normalize(mix(s.N,normalize(vec3(-hx,1.,-hz)),m*ss(.01*H,.06*H,d)));s.foam=max(s.foam,ss(-.004*H,.075*H,d)*1.06);}}}
+        up=max(d,0.)*m;P+=vec3(.95,1.,0.)*up;s.N=normalize(mix(s.N,normalize(vec3(-hx,1.,-hz)),m*ss(.01*H,.06*H,d)));s.foam=max(s.foam,ss(-.004*H,.075*H,d)*1.06*thin);}}}
   s.foam=max(s.foam,ss(mix(.52,.68,uW1[w].y),mix(.62,.78,uW1[w].y),s.p)*ss(-.75,-.25,s.xi)*ss(2.3,1.5,s.xi)*s.hs); // the collapsed tube is white all the way through
   // smaller lumps ride on top of it
   float brk=ss(.60,.80,s.p)*ss(.25,.8,s.foam)*s.hs+ss(.0,.05*H,up)*.5; brk=min(brk,1.);
