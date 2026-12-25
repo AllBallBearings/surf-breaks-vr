@@ -31,7 +31,7 @@ vec3 skyLod(vec3 d,float l){
 `;
 export const WAVE = `
 uniform vec4 uWind,uChop[${BANDS}];
-uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}]; uniform float uT;
+uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}],uW3[${NW}]; uniform float uT;
 // uW0 = x, zb, H, dir   uW1 = S, hollow, zEnd, seed   uW2 = fade, vp, c, spit
 struct Srf{vec3 P,N,TX;float p,foam,ao,th,xi,tex,hs,bend,strain;int w;};
 float P0(float q){return q>0.?.45*exp(-q/3.):.45+.55*(1.-exp(q/3.667));}
@@ -48,7 +48,7 @@ float ligament(float z,float t,float H){
   return (.027*sin(a*23.+s*2.)+.015*sin(a*46.-s*4.3)+.009*sin(a*76.+s*3.1))*(.54+.56*uWind.z);
 }
 float phs(int i,float z){return P0((z-uW0[i].y)*uW0[i].w/uW0[i].z+lag(i,z,uT))*uW1[i].x*(1.-.62*ss(-15.,40.,z*uW0[i].w-uW1[i].z));}
-float hsv(int i,float z){return uW2[i].x*(1.-.5*ss(-15.,60.,z*uW0[i].w-uW1[i].z))*(1.+.05*sin(z*.05+uW1[i].w));}
+float hsv(int i,float z){return uW2[i].x*(1.-.5*ss(-15.,60.,z*uW0[i].w-uW1[i].z))*(1.+.05*sin(z*.05+uW1[i].w))*(1.-uW3[i].w*(1.-exp(-pow((z-uW3[i].z)/(uW0[i].z*2.4),2.))));}
 vec2 tuv(float xi,float p,float fam){float s=(asinh(xi/${f(XM)}*${f(Math.sinh(WB))})/${f(WB)}+1.)*.5;return vec2((s*${f(NC - 1)}+.5)/${f(NC)},(clamp(p,0.,1.)*${f(NP - 1)}+.5+fam*${f(NP)})/${f(NP * 2)});}
 int nearW(float X){int b=0;float d=1e9;for(int i=0;i<${NW};i++){float q=abs(X-uW0[i].x);if(q<d){d=q;b=i;}}return b;}
 Srf surf(float X,float z,int i){
@@ -77,7 +77,7 @@ float bathy(vec2 q){float n=sin(q.x*.05+1.3)*sin(q.y*.043)+.5*sin(q.x*.13+q.y*.0
 // The first SIM_A slices follow the time since the lip touched down at this z; the rest is a loop of the bore.
 export const SIM = { x0: .3, x1: 2.9, w: 1.5, hMax: 1.6, A: 64, N: 124, dt: .0625, t0: .45, hit: .47, lead: .9 };
 export const SPLASH = `
-uniform highp sampler3D tSim; uniform vec4 uW3[${NW}]; // sim time per wave height travelled, loop clock, 0, 0
+uniform highp sampler3D tSim; // uW3 = sim time per wave height travelled, loop clock, peak of the wedge, how far the wall drops away from it
 float simAge(int i,float z){return ${f(.47)}-(${f(.9)}+(z-uW0[i].y)*uW0[i].w/uW0[i].z+lag(i,z,uT))*uW3[i].x;}
 float loopL(int i){return 64.+fract(uW3[i].y/3.75)*60.;}
 float simV(float x,float zs,float l){return textureLod(tSim,vec3((x-.3)/2.6,zs,(l+.5)/125.),0.).r*1.6;}

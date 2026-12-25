@@ -32,9 +32,10 @@ for(let i=0;i<stride;i+=4){
   loop+=Math.abs(ripple[i]-ripple[i+39*stride]);
 }
 assert.ok(delta>stride && Math.abs(loop/delta-1)<.14);
+let peels=0;
 for(const spot in BREAKS)for(const wind in WINDS)for(const dir of ['left','right']){
   const W=new Waves(spot,1,dir,wind);
-  const w=W.list[0];
+  const w=W.list[0];peels++;
   Object.assign(w,{seed:1.32,fade:1,zb:0,x:0,H:W.H,S:1});
   // Bound the slope of the along-crest delay. The direction of the peel
   // must remain consistent even on rough days.
@@ -51,4 +52,16 @@ for(const spot in BREAKS)for(const wind in WINDS)for(const dir of ['left','right
     assert.ok(amp>0&&Math.abs(omega**2-G*k*Math.tanh(k*W.b.depth))<1e-6);
   }
 }
-console.log('Checked the wave table, ripple loop, 32 peel configurations and gravity-wave dispersion.');
+// Once a surfer sits down inside, no wave behind the one they rode may lift the water around them much.
+for(const spot in BREAKS)for(const x of [100,130,210]){
+  const W=new Waves(spot,2,'natural');
+  W.list[0].x=x+5;
+  W.shelter(x,W.list[0]);
+  for(let t=0;t<90;t+=1/30){
+    W.step(1/30,x,0,false);
+    if(t<8)continue;
+    const y=W.at(x,0).P[1];
+    assert.ok(y<1.5,`${spot}: ${y.toFixed(1)} m of water at ${x} m`);
+  }
+}
+console.log(`Checked the wave table, ripple loop, ${peels} peel configurations, gravity-wave dispersion and calm water inside.`);

@@ -70,6 +70,7 @@ export class ScreenInput {
     const tuck=k.KeyS||k.ArrowDown||button(1)>.5;
     input.paddle=drive?drive*.88:Math.max(0,input.paddle-dt*1.4);
     input.turn=-turn;
+    input.hold=tuck;
     input.sit=s.state==='prone'&&!s.caught&&!s.duckT&&tuck;
     input.duck=s.state!=='ride'&&!s.caught&&(k.KeyC||button(6)>.45);
     input.lean=damp(input.lean,turn,7,dt);

@@ -58,3 +58,21 @@ The SideFX [ocean workflow](https://www.sidefx.com/docs/houdini/fluid/oceans.htm
 - Large waves have a synthesized crash with most of its energy below 120 Hz, delayed and dulled by distance. Quest 2 speakers reproduce little of that range, so check it with headphones as well.
 
 On a desktop Mac at Quest 2 two-eye resolution, a frame inside the barrel fell from about 15 ms to 9.5 ms. That only shows the relative saving. Frame rate still has to be measured on a Quest 2, especially as the lip passes overhead.
+
+## Fourth pass: Nazaré, Jaws, Mavericks and a second surfer
+
+Each new break is a simplified version of what its sea floor does to the swell. None of them uses measured bathymetry.
+
+| Break | What happens there | How the game shows it |
+|---|---|---|
+| Nazaré | Part of the swell bends off the Nazaré Canyon and crosses the swell on the shelf. The two add up to a wedge over sand | A tall peak that drops away quickly to the sides, mostly lefts running from the lighthouse cliff, a sand floor and cold green water |
+| Jaws (Pe‘ahi) | North-west swell climbs from deep water onto a ridge of reef. Mostly rights, with a hollow west bowl | A fast right that turns into a barrel section, below green sea cliffs with no beach |
+| Mavericks | A sloping bedrock ramp with a trough on each side focuses the swell on its top, about half a mile off Pillar Point | A steep drop into a bowl, then a wall, with a rock floor, offshore rocks and cold dark water |
+
+- `wedge` in `js/breaks.js` sets how much lower the wall is away from the peak. `hs()` in `js/sim.js` and `hsv()` in `js/glsl.js` must stay identical, or the board leaves the water.
+- When a ride ends, `Waves.shelter()` makes the waves behind it die before they reach the surfer. Within 100 m of the reef there is not enough room for that, so the game goes back to the lineup sooner.
+- In a headset the turn back out to sea happens during a short fade, because rotating the whole view is uncomfortable.
+- The head and hair are only drawn on screen, when looking down. They always cast a shadow.
+- Not yet tried on a headset: the two-column menu with 16 rows, the squat and sit with tracked hands, and frame rate at the new shores.
+
+References: [Praia do Norte](https://en.wikipedia.org/wiki/Praia_do_Norte_(Nazar%C3%A9)), [the North Canyon](https://surfsimply.com/magazine/the-riders-of-the-north-canyon), [Fort of São Miguel Arcanjo](https://en.wikipedia.org/wiki/Fort_of_S%C3%A3o_Miguel_Arcanjo), [Pe‘ahi](https://en.wikipedia.org/wiki/Peahi,_Hawaii), [NASA on Maui's waves](https://science.nasa.gov/earth/earth-observatory/mauis-iconic-waves-149818), [Mavericks](https://en.wikipedia.org/wiki/Mavericks_Beach) and [mapping of the Mavericks reef](https://sanctuarysimon.org/2007/05/high-resolution-mapping-of-mavericks/).

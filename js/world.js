@@ -1,5 +1,6 @@
 // Sky, mountains, shoreline, boats and the reef you see when you are held under.
 import { coast } from './coast.js';
+import { headland } from './headland.js';
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { COMMON, SKY, BATHY } from './glsl.js';
@@ -8,6 +9,7 @@ const END = `
   #include <colorspace_fragment>
 }`;
 const arc = (R, a0, a1, y0, y1, n) => { const p = [], u = [], ix = []; for (let i = 0; i <= n; i++) { const t = i / n, a = (a0 + (a1 - a0) * t) * Math.PI / 180; p.push(Math.cos(a) * R, y0, Math.sin(a) * R, Math.cos(a) * R, y1, Math.sin(a) * R); u.push(t, 0, t, 1); if (i < n) { const k = i * 2; ix.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setIndex(ix); return g; };
+const LAGOON=new Set(['tahiti','oahu']);
 export class World {
   constructor(U) {
     this.group = new THREE.Group(); const add = (g, m, o = 0) => { const x = new THREE.Mesh(g, m); x.frustumCulled = false; x.renderOrder = o; this.group.add(x); return x; };
@@ -87,10 +89,11 @@ export class World {
   }
   setBreak(b,dir,enabled=true) {
     if(!this.shores[b.env]) {
-      this.shores[b.env]=coast(this.U,b.env==='tahiti');
+      this.shores[b.env]=LAGOON.has(b.env)?coast(this.U,b.env==='tahiti'):headland(this.U,b.env);
       this.group.add(this.shores[b.env]);
     }
     this.beach=this.shores[b.env];
+    this.shoreMesh.visible=LAGOON.has(b.env); // the painted tree line belongs behind a palm beach
     for(const [k,shore] of Object.entries(this.shores)) shore.visible=k===b.env;
     this.boats.visible=enabled;
     this.boats.children.forEach((o,i)=>{

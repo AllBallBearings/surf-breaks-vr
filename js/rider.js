@@ -15,9 +15,10 @@ function boardGeo(L, W, T) { // foiled deck and concave bottom meeting at a soft
   const n = g.attributes.normal, P = g.attributes.position; for (let i = 0; i <= ns; i++) for (const j of [0, nr]) { const a = i * row + j, b = a + off, m = V(n.getX(a) + n.getX(b), n.getY(a) + n.getY(b), n.getZ(a) + n.getZ(b)).normalize(); n.setXYZ(a, m.x, m.y, m.z); n.setXYZ(b, m.x, m.y, m.z); } void P; return g; // weld the rail
 }
 export class Rider {
-  constructor(U) { this.board = new THREE.Group(); this.body = new Body(U); this.U = U; this.bias = { value: .005 }; this.contacts={value:[new THREE.Vector4(),new THREE.Vector4()]}; }
-  async load(tex) {
-    const [map, nr] = await Promise.all([tex('board.webp', { srgb: 1, clamp: 1, an: 8 }), tex('board_nr.webp', { clamp: 1, an: 8 }), this.body.load(tex)]);
+  constructor(U) { this.board = new THREE.Group(); this.group = new THREE.Group(); this.bodies = {}; this.U = U; this.bias = { value: .005 }; this.contacts={value:[new THREE.Vector4(),new THREE.Vector4()]}; }
+  async load(tex, sex) {
+    this.tex = tex;
+    const [map, nr] = await Promise.all([tex('board.webp', { srgb: 1, clamp: 1, an: 8 }), tex('board_nr.webp', { clamp: 1, an: 8 }), this.fetch(sex)]);
     const m = this.bmat = new THREE.MeshPhysicalMaterial({ map, normalMap: nr, roughness: 1, clearcoat: .81, clearcoatRoughness: .06, envMapIntensity: .95 }); m.onBeforeCompile = s => { s.uniforms.uBias = this.bias; // drawn a touch nearer than it is, so ripples cannot slice through the deck
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uBias;').replace('#include <project_vertex>', '#include <project_vertex>\n{vec4 b=mvPosition;b.xyz*=1.-uBias/max(length(b.xyz),uBias*2.+.001);vec4 q=projectionMatrix*b;gl_Position.z=q.z/q.w*gl_Position.w;}');
       s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'vec4 nr=texture2D(normalMap,vNormalMapUv);float roughnessFactor=roughness*nr.b;').replace('#include <normal_fragment_maps>', 'vec3 mapN=vec3((nr.xy*2.-1.)*normalScale,0.);mapN.z=sqrt(max(.05,1.-dot(mapN.xy,mapN.xy)));normal=normalize(tbn*mapN);').replace('#include <clearcoat_normal_fragment_begin>', 'vec3 clearcoatNormal=normalize(mix(nonPerturbedNormal,normal,.6));material_cc=1.-smoothstep(.35,.6,nr.b);').replace('void main() {', 'float material_cc=1.;\nvoid main() {').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat*=material_cc;');
@@ -73,9 +74,24 @@ export class Rider {
     this.cord = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#16282c', roughness: .35 })); this.cord.frustumCulled = false; this.cuff = new THREE.Mesh(new THREE.CylinderGeometry(.047, .043, .05, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#14181a', roughness: .85, side: THREE.DoubleSide })); this.cuff.castShadow = true; const ng = 26, nk = 6; this.cordN = [ng, nk]; const ix = []; for (let i = 0; i < ng; i++) for (let j = 0; j < nk; j++) { const a = i * nk + j, b = i * nk + (j + 1) % nk; ix.push(a, b, a + nk, a + nk, b, b + nk); } this.cord.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((ng + 1) * nk * 3), 3).setUsage(THREE.DynamicDrawUsage)); this.cord.geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((ng + 1) * nk * 3), 3).setUsage(THREE.DynamicDrawUsage)); this.cord.geometry.setIndex(ix);
   }
   look(b, hold) { this.len = hold; this.board.scale.set(hold, 1, 1 + (hold - 1) * .25); }
-  tone(i) { this.body.skin.color.setRGB(...SKINS[i]); }
+  // Each body is fetched the first time it is picked, and both share one set of textures.
+  fetch(sex) {
+    return this.bodies[sex] ||= (async () => {
+      const b = new Body(this.U, sex), done = b.load(this.tex, this.maps); this.maps ||= b.maps;
+      try { await done; } catch (e) { delete this.bodies[sex]; throw e; }
+      return b;
+    })();
+  }
+  // wet: a wetsuit for cold water. dye: index into DYES. The last call wins, and nobody is shown before they are dressed.
+  async wear(sex, skin, dye, wet) {
+    const pick = this.pick = {}, b = await this.fetch(sex); if (pick !== this.pick) return;
+    b.dress(wet, dye); b.skin.color.setRGB(...SKINS[skin]); b.face.color.copy(b.skin.color);
+    if (this.body !== b) { this.group.clear(); this.group.add(b.group); this.body = b; }
+  }
   pose(o) { // o.O etc. are relative to the group origin
-    this.body.pose(o);
+    if (o.settle < 1) { // from a squat to sitting astride: solve both and move between them
+      this.body.pose({ ...o, state: 'ride', crouch: 1, loose: 1, dt: 1e-4 }); const from = this.body.snap(); this.body.pose(o); this.body.blend(from, o.settle, o.Y);
+    } else this.body.pose(o);
     const feet=o.state==='ride', swap=o.goofy?-1:1;
     for(const [i,sg] of [[0,-1],[1,1]]){
       const front=i===0;
