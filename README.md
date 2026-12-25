@@ -54,13 +54,15 @@ On touch screens, slide the left pad to vary rail pressure. Use the right button
 - `js/sim.js` and `js/glsl.js` share the surface coefficients. The cross-sections come from `tools/bake-wave.mjs`. `js/foam.js` evolves foam on the GPU and `js/spray.js` handles plume, spray and droplet motion. `js/body.js` and `js/rider.js` solve poses and deck contact. `js/suits.js` cuts the swimsuit and wetsuit and lists the colors.
 - `node tools/test-session.mjs` asserts 168 assisted drops and input behavior. `node tools/test-ride.mjs` reports the outcome of 126 longer rides with varied assistance and wave seeds. Wipeouts are possible. `node tools/test-surfers.mjs` checks both body meshes and what each suit covers. `node tools/test-turns.mjs` tries 252 cutbacks and the turns back; add break names to test only those. Use `node tools/test-ride.mjs -lean` for carving and stall diagnostics.
 - Example URL options include `?spot=teahupoo&size=1&dir=left&assist=0&start=drop&wind=offshore&time=gold&clouds=scattered&crowd=1&steer=stick&surfer=female&dye=2&tips=0`. Suit colors run from 0 to 7. Time accepts dawn, day or gold. Cloud cover accepts clear, scattered or squall. Wind accepts glass, offshore, trade or onshore.
-- The baked assets are included. To regenerate the extra skies run `sh tools/bake-skies.sh` with GCC, OpenMP and ImageMagick installed. The original bake sequence is bake.c, bake-reef.c (0–5), bake-foam.c, bake.py, bake-board.py and bake-body.py with MakeHuman data. bake-surfers.py makes the second body, heads and hair from the same data, and bake-land.py paints the land behind the three newer breaks. bake-fluid.c and bake-fluid.py provide the impact simulation and bake-boil.c provides churning foam.
+- The baked assets are included. To regenerate the extra skies run `sh tools/bake-skies.sh` with GCC, OpenMP and ImageMagick installed. The original bake sequence is bake.c, bake-reef.c (0–5), bake-foam.c, bake.py, bake-board.py and bake-body.py with MakeHuman data. bake-surfers.py makes the second body, heads and hair from the same data, and bake-land.py draws the land behind every break from real elevation and satellite photographs. bake-fluid.c and bake-fluid.py provide the impact simulation and bake-boil.c provides churning foam.
 - Quest and Pico browsers load a lighter build of the water, sky reflections and spray automatically (`js/device.js`). Add `?lite=1` to preview it on a computer, or `?lite=0` to turn it off.
 - For slower headsets choose **Smoother** before entering VR. Resolution and spray density also adapt to missed frames. See [the visual assessment and hardware checklist](NOTES.md).
 
 ## Credits
 
 three.js (MIT). MakeHuman base mesh and body shapes (CC0) with a custom rig, shorts, suits and painted skin. Barlow Condensed Bold Italic by the Barlow Project Authors (SIL Open Font License, included in assets). The game art is procedural.
+
+The land behind each break is drawn from [Terrain Tiles](https://registry.opendata.aws/terrain-tiles) elevation, assembled by Mapzen. United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey. Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers. Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration. Its colours come from [Sentinel-2 cloudless 2016](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and changed: recoloured, relit and drawn from the side.
 
 ## Rebuilding the ripple, spray and coast assets
 
@@ -71,6 +73,7 @@ The checked-in assets are ready to play. For development, run these commands fro
 | `node tools/bake-wave.mjs` | Wave sections with curvature and strain for foam and droplet emission |
 | `python3 tools/bake-ripples.py` | Gravity and capillary slopes, compression and displacement, using NumPy |
 | `node tools/bake-film.cjs` | Tileable wet skin surface data |
+| `DEM=folder python3 tools/bake-land.py` | Mountains and hills behind each break. Needs NumPy, SciPy, Pillow and curl, and downloads about 61 MB of elevation and satellite photo tiles to `folder` once |
 | `node tools/bake-grove.cjs` | Palm fronds, trees and beach plants, using the optional Node package `@napi-rs/canvas` |
 | `node tools/test-water.mjs` | Checks the ripple loop, wave table, dispersion, peel direction and calm water inside |
 

@@ -31,9 +31,9 @@ for (const [k,d] of Object.entries(defaults)) {
   if ((choices[k] || [true,false]).includes(v)) cfg[k]=v;
 }
 const saveCfg = () => { try { localStorage.setItem('surf-breaks', JSON.stringify(cfg)); } catch { } };
-const ENV = { tahiti: { az: -98, el: 36, sun: [3.45, 3.12, 2.48], hor: [.94, 1.05, 1.27], zen: [.15, .30, .64], top: 25, haze: 0 }, oahu: { az: 80, el: 21, sun: [3.65, 3.02, 2.05], hor: [1.10, 1.13, 1.24], zen: [.15, .29, .60], top: 6.6, haze: .04 } };
+const ENV = { tahiti: { az: -98, el: 36, sun: [3.45, 3.12, 2.48], hor: [.94, 1.05, 1.27], zen: [.15, .30, .64], haze: 0 }, oahu: { az: 80, el: 21, sun: [3.65, 3.02, 2.05], hor: [1.10, 1.13, 1.24], zen: [.15, .29, .60], haze: .04 } };
 // The outer coasts share the O'ahu sky: a low winter sun over the surfer's right shoulder, which is south at Nazare and Mavericks and west at Jaws.
-Object.assign(ENV, { maui: { ...ENV.oahu, top: 8.6, haze: .05 }, nazare: { ...ENV.oahu, top: 3.6, haze: .10 }, california: { ...ENV.oahu, top: 5.2, haze: .16 } });
+Object.assign(ENV, { maui: { ...ENV.oahu, haze: .05 }, nazare: { ...ENV.oahu, haze: .10 }, california: { ...ENV.oahu, haze: .16 } });
 // ---------- renderer ----------
 // one filmic curve for everything, custom shaders and standard materials alike
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', 'vec3 CustomToneMapping( vec3 c ) { c*=toneMappingExposure*.60; c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); return clamp(c,0.,1.); }');
@@ -74,7 +74,9 @@ async function loadBoil() { // 32 looping frames of whitewater, unpacked from on
   for (let f = 0; f < 32; f++) d.set(g.getImageData(f % 8 * 256, (f >> 3) * 256, 256, 256).data, f * 262144); const t = new THREE.DataArrayTexture(d, 256, 256, 32); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; tick(); return t;
 }
 const envCache = {}, dayskies = {}; let envKey, revision=0;
-async function loadEnv(n) { if (envCache[n]) return envCache[n]; const e = ENV[n], own = n === 'tahiti' || n === 'oahu', [sky, mtn, shore] = await Promise.all([dayskies[own ? n : 'oahu'] ||= tex(`sky_${own ? n : 'oahu'}.webp`, { srgb: 1, clamp: 1 }), tex(`mtn_${n}.webp`, { srgb: 1, clamp: 1, an: 4 }), own ? tex(`shore_${n}.webp`, { srgb: 1, clamp: 1, an: 4 }) : null]); return envCache[n] = { ...e, sky, mtn, shore }; }
+// How far up each backdrop picture reaches, in degrees. The same numbers are in tools/bake-land.py.
+const LAND = { tahiti: 26, oahu: 13, waimea: 13, sunset: 10, nazare: 9, maui: 17, california: 10 };
+async function loadEnv(n, land = n) { const id = n + land; if (envCache[id]) return envCache[id]; const e = { ...ENV[n], top: LAND[land] }, own = n === 'tahiti' || n === 'oahu', [sky, mtn, shore] = await Promise.all([dayskies[own ? n : 'oahu'] ||= tex(`sky_${own ? n : 'oahu'}.webp`, { srgb: 1, clamp: 1 }), tex(`mtn_${land}.webp`, { srgb: 1, clamp: 1, an: 4 }), own ? tex(`shore_${n}.webp`, { srgb: 1, clamp: 1, an: 4 }) : null]); return envCache[id] = { ...e, sky, mtn, shore }; }
 const reefCache = {}; const loadReef = async k => reefCache[k] ||= await tex(`reef_${k}.webp`, { srgb: 1 });
 const skies = {};
 function applyEnv(e, sky) {
@@ -98,11 +100,11 @@ const dress=()=>rider.wear(cfg.surfer,cfg.skin,cfg.dye,!!BREAKS[cfg.spot].cold);
 async function setup() {
   const stamp=++revision, spot=cfg.spot, b=BREAKS[spot];
   const skyName=cfg.clouds==='squall'?'squall':cfg.time==='day'?null:cfg.time;
-  const [e,rf,sky]=await Promise.all([loadEnv(b.env),loadReef(b.floor||spot),
+  const [e,rf,sky]=await Promise.all([loadEnv(b.env,b.land),loadReef(b.floor||spot),
     skyName?(skies[skyName] ||= tex('sky_'+skyName+'.webp',{srgb:1,clamp:1})):null,dress()]);
   if(stamp!==revision)return;
   U.tReef.value=rf;
-  const key=[b.env,cfg.time,cfg.clouds].join('/');
+  const key=[b.env,b.land,cfg.time,cfg.clouds].join('/');
   if(envKey!==key){applyEnv(e,sky||e.sky);envKey=key;}
   rider.look(b,b.long||b.sections==='drop'?1.32:1);
   lineup();
@@ -584,7 +586,7 @@ function loadError(e){
   $('#note').textContent='Could not load this break. '+e.message;
 }
 async function boot() {
-  resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env), loadReef(BREAKS[cfg.spot].floor || cfg.spot), rider.load(tex, cfg.surfer).then(tick),loadRipples(),tex('grove.webp',{srgb:1,an:4}).then(t=>U.tGrove.value=t)]);
+  resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env,BREAKS[cfg.spot].land), loadReef(BREAKS[cfg.spot].floor || cfg.spot), rider.load(tex, cfg.surfer).then(tick),loadRipples(),tex('grove.webp',{srgb:1,an:4}).then(t=>U.tGrove.value=t)]);
   setTable(buf); [U.tA.value, U.tB.value, U.tC.value] = waveTextures(buf); U.tN.value = water; U.tLace.value = lace; U.tWW.value = ww; U.tCau.value = cau; U.tSplash.value = spl; U.tShred.value = shr; U.tBoil.value = boil; [U.tSim.value, U.tTrk.value] = simTextures(...simB); bodyRoot.add(rider.group, rider.cord, rider.cuff); buildUI(); await setup(); $('#load').classList.add('off'); $('#ui').classList.remove('off');
   const vr = $('#vr'), ok = await navigator.xr?.isSessionSupported?.('immersive-vr').catch(() => false); if (ok) vr.onclick = enterVR; else { vr.disabled = true; $('#note').textContent = 'For VR, open this page in the Meta Quest Browser.'; } $('#watch').onclick=async()=>{
     watching=true;resize();hush();$('#ui').classList.add('off');

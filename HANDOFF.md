@@ -90,6 +90,11 @@ Line numbers are for this branch as it stands.
 - The ride or wipeout result still shows its headline and numbers, without the hint lines.
 - The VR menu went from 8 to 9 rows a column to fit it.
 
+### 4.7 Land behind the breaks (asked for later): DONE
+
+- The user asked for researched, awe-inspiring terrain behind every shore. `tools/bake-land.py` now ray-marches real elevation tiles for all seven breaks and colours them from satellite photographs (only the 2016 layer, whose licence allows any use with credit); see the table in `NOTES.md`.
+- To change one: edit its row in `P`, preview with `PREVIEW=folder`, bake, and keep `LAND` in `js/main.js` equal to `top`. Do not commit the tiles.
+
 ## 5. Research so far
 
 One round of searches. It was thin: no measured visibility for any break, and nothing useful on Teahupo‘o, the look of the Pe‘ahi cliffs, or Nazaré's geology. These come from search summaries; I have not opened the pages themselves.
