@@ -72,6 +72,7 @@ export function menu(cfg,change){
   $('#settings').replaceChildren(
     setting('dir','Wave direction',null,[['natural',natural],['left','Lefts'],['right','Rights']]),
     setting('assist','Assistance',null,ASSIST_NAMES.map((v,i)=>[i,v])),
+    setting('tips','On-screen tips',null,[[true,'On'],[false,'Off']]),
     setting('stance','Stance',null,[['regular','Regular'],['goofy','Goofy']]),
     setting('steer','VR steering'),
     setting('comfort','Comfort vignette',null,[[true,'On'],[false,'Off']]),

@@ -255,8 +255,10 @@ export class Surfer {
       const xt = clamp(mix(mix(.40, .58, ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, brake * .3) + down * .46 + drive * .10, edge ? .20 : -.12, .98);
       const cx = q + clamp((xt - s.xi) * H * 1.9, -13, 12), cz = dir * mix(Math.max(W.b.vp * 1.05, vz * .9), Math.max(vz, W.b.vp * .4), brake);
       const trimH = nrm([tx[0] * cx + tz[0] * cz, tx[1] * cx + tz[1] * cz, tx[2] * cx + tz[2] * cz]), line = [tz[0] * dir, tz[1] * dir, tz[2] * dir];
-      // lean picks an angle on the wave: down points you at the beach, up points you at the lip, and on an open shoulder a full lean is a cutback
-      const open = ss(.40, .22, s.p), swing = down > 0 ? Math.max(.25, 1.34 - Math.acos(clamp(dot(trimH, line), -1, 1))) : 1.05 + .75 * open, side1 = dot(cross(line, tx), N) > 0 ? 1 : -1, hd = rot(trimH, N, side1 * down * swing * (this.level === 2 ? 1.15 : 1));
+      // lean picks an angle on the wave: down points you at the beach, up points you at the lip. Keep the down lean on where the shoulder is open
+      // and the turn carries on past the beach until you face the whitewater: a cutback. It closes off as the pocket comes near, so you come off the foam.
+      const cutting = down > .55 && R.t > 1.6 && !this.barrel; this.cut = (this.cut || 0) + ((cutting ? 1 : 0) - (this.cut || 0)) * Math.min(1, dt * (cutting ? 2.4 : 4)); const room = ss(.51, .41, s.p);
+      const open = ss(.40, .22, s.p), swing = down > 0 ? Math.max(.25, 1.34 - Math.acos(clamp(dot(trimH, line), -1, 1))) + 1.8 * this.cut * room / Math.max(down, .6) : 1.05 + .75 * open, side1 = dot(cross(line, tx), N) > 0 ? 1 : -1, hd = rot(trimH, N, side1 * down * swing * (this.level === 2 ? 1.15 : 1));
       const err = Math.atan2(dot(cross(h, hd), N), dot(h, hd)), auth = ss(1, 7, sp), late = ss(0, .55, R.t);
       turn = clamp(err * (3.6 + 2.2 * W1), -4.4, 4.4) * (this.level === 2 ? .62 + .38 * W1 : 1) * auth * late; this.turnRate = turn;
       // --- tail whip & spray power: sharp turns whip the tail around and throw a fan of spray
@@ -281,12 +283,13 @@ export class Surfer {
       if (this.barrel) { R.barrel += dt; R.cur += dt; R.deep = Math.max(R.deep, -zeta); R.score += dt * 120 * (1 + Math.max(0, -zeta)); }
       if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); if (w.spit > 3) w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
       // Recognize classic surf maneuvers when carving cleanly outside the barrel
-      if (!this.barrel && R.t > .9 && this.moveCd <= 0 && sp > 6.5) {
+      const back = this.cut > .3 && s.p < .60 && sp > 4 && h[0] > 0 && dot(h, line) < -.34, fresh = back && !this.wasBack; this.wasBack = back; // pointing back at the pocket
+      if (!this.barrel && R.t > .9 && (fresh || this.moveCd <= 0 && sp > 6.5)) {
         let mv = null;
-        if (whipMag > .60 && s.xi < .48) {
-          mv = s.xi < .26 && s.p > .30 ? ['Lip snap', 'Throwing buckets off the top', 180] : ['Tail whip', 'Kicking the tail out', 150];
-        } else if (Math.abs(turn) > 1.75 && s.p < .35 && zeta > .95 && down < -.40) {
+        if (fresh) {
           mv = ['Cutback', 'Carving back into the pocket', 160];
+        } else if (whipMag > .60 && s.xi < .48) {
+          mv = s.xi < .26 && s.p > .30 ? ['Lip snap', 'Throwing buckets off the top', 180] : ['Tail whip', 'Kicking the tail out', 150];
         } else if (!R.didBT && Math.abs(turn) > 1.45 && s.xi > .58 && down < -.32 && R.t < 4.8) {
           R.didBT = true;
           mv = ['Bottom turn', 'Setting the rail up the face', 120];

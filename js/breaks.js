@@ -1,19 +1,21 @@
 // Every surf spot is data. dir: -1 = left (surfer goes left facing the beach), +1 = right.
 // Code Red is sized from photographs: a crouched surfer is about a tenth of the face at Teahupo'o.
 // H = wave face height in metres, hollow 0..1 (0 = crumbling shoulder, 1 = square barrel).
-// wedge = how much lower the wall is away from the peak. cold = everyone wears a wetsuit. long = big-wave board.
+// wedge = how much lower the wall is away from the peak. hold = how hard the place holds you under for its size. tint = the colour of clean water here. mud = the colour of whatever hangs in it: coral milk, sand, river silt, red soil or plankton.
+// silt = how thick that is out at the break, how thick at the shore (0 clear, 1 opaque), and where the change begins, in metres. All of it worsens with size.
+// churn = how much foam the place leaves behind for its size. cold = everyone wears a wetsuit. long = big-wave board.
 export const BREAKS = {
-  teahupoo: { name: "Teahupo'o", place: 'Tahiti, French Polynesia', sub: 'Tahiti · shallow reef slab', dir: -1, sizes: [6, 9.5, 15], hollow: 1, vp: 7.0, env: 'tahiti', depth: 1.9, lagoon: 3.2, tint: [1, 1, 1], boats: true, sections: 'slab' },
-  pipeline: { name: 'Pipeline', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · lava reef", dir: -1, both: true, sizes: [5.5, 8.5, 12], hollow: .95, vp: 7.2, env: 'oahu', depth: 2.6, lagoon: 1.8, tint: [.92, 1, 1.04], sections: 'slab' },
-  waimea: { name: 'Waimea Bay', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · big-wave drop", dir: 1, sizes: [9, 14.5, 21], hollow: .22, vp: 6.2, env: 'oahu', depth: 7.5, lagoon: 6, tint: [.7, .92, 1], sections: 'drop' },
-  sunset: { name: 'Sunset Beach', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · long shifting walls", dir: 1, sizes: [5.5, 8.5, 12.5], hollow: .45, vp: 6.6, env: 'oahu', depth: 4.2, lagoon: 3, tint: [.88, .98, 1.04], sections: 'wall' },
+  teahupoo: { name: "Teahupo'o", place: 'Tahiti, French Polynesia', sub: 'Tahiti · shallow reef slab', dir: -1, sizes: [6, 9.5, 15], hollow: 1, vp: 7.0, env: 'tahiti', depth: 1.9, lagoon: 3.2, hold: 1.25, tint: [1, 1.10, 1.10], mud: [.050, .235, .235], silt: [0, .16, 170], churn: 1.1, boats: true, sections: 'slab' },
+  pipeline: { name: 'Pipeline', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · lava reef", dir: -1, both: true, sizes: [5.5, 8.5, 12], hollow: .95, vp: 7.2, env: 'oahu', depth: 2.6, lagoon: 1.8, hold: 0.95, tint: [.90, 1, 1.05], mud: [.105, .235, .225], silt: [.03, .42, 90], churn: .95, sections: 'slab' },
+  waimea: { name: 'Waimea Bay', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · big-wave drop", dir: 1, sizes: [9, 14.5, 21], hollow: .22, vp: 6.2, env: 'oahu', depth: 7.5, lagoon: 6, hold: 0.9, tint: [.70, .90, 1.03], mud: [.120, .125, .070], silt: [.02, .62, 150], churn: .85, sections: 'drop' },
+  sunset: { name: 'Sunset Beach', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · long shifting walls", dir: 1, sizes: [5.5, 8.5, 12.5], hollow: .45, vp: 6.6, env: 'oahu', depth: 4.2, lagoon: 3, hold: 0.75, tint: [.84, .97, 1.06], mud: [.080, .215, .225], silt: [.03, .34, 100], churn: .95, sections: 'wall' },
   // Swell bends off the wall of the Nazare Canyon and crosses the swell on the shelf, so it stands up as a wedge over sand.
   // Lefts run away from the lighthouse cliff. Rights end against it.
-  nazare: { name: 'Nazaré', place: 'Praia do Norte, Portugal', sub: 'Portugal · canyon wedge', dir: -1, sizes: [11, 17, 26], hollow: .34, vp: 7.4, env: 'nazare', floor: 'sand', depth: 9, lagoon: 5, tint: [.60, .80, .74], sections: 'wedge', wedge: .30, cold: true, long: true },
+  nazare: { name: 'Nazaré', place: 'Praia do Norte, Portugal', sub: 'Portugal · canyon wedge', dir: -1, sizes: [11, 17, 26], hollow: .34, vp: 7.4, env: 'nazare', floor: 'sand', depth: 9, lagoon: 5, hold: 1, tint: [.66, .82, .74], mud: [.100, .150, .112], silt: [.34, .78, 60], churn: 1.1, sections: 'wedge', wedge: .30, cold: true, long: true },
   // North-west swell climbs out of deep water onto a ridge of reef, and the end of the wall bends into a bowl.
-  jaws: { name: 'Jaws', place: 'Pe‘ahi, Maui', sub: 'Pe‘ahi, Maui · west bowl', dir: 1, sizes: [8, 13, 19], hollow: .72, vp: 7.8, env: 'maui', floor: 'waimea', depth: 6.5, lagoon: 6, tint: [.66, .92, 1.03], boats: true, sections: 'bowl', wedge: .12, long: true },
+  jaws: { name: 'Jaws', place: 'Pe‘ahi, Maui', sub: 'Pe‘ahi, Maui · west bowl', dir: 1, sizes: [8, 13, 19], hollow: .72, vp: 7.8, env: 'maui', floor: 'waimea', depth: 6.5, lagoon: 6, hold: 1.05, tint: [.58, .84, 1.06], mud: [.135, .085, .055], silt: [0, .46, 230], churn: 1, boats: true, sections: 'bowl', wedge: .12, long: true },
   // A rock ramp with a trough on each side. The middle of the swell slows and stands up while its ends keep going.
-  mavericks: { name: 'Mavericks', place: 'Half Moon Bay, California', sub: 'California · reef ramp', dir: 1, sizes: [7.5, 12, 18], hollow: .60, vp: 7.0, env: 'california', floor: 'ledge', depth: 6, lagoon: 5, tint: [.46, .70, .56], sections: 'ramp', wedge: .22, cold: true, long: true }
+  mavericks: { name: 'Mavericks', place: 'Half Moon Bay, California', sub: 'California · reef ramp', dir: 1, sizes: [7.5, 12, 18], hollow: .60, vp: 7.0, env: 'california', floor: 'ledge', depth: 6, lagoon: 5, hold: 1.15, tint: [.52, .72, .56], mud: [.040, .092, .062], silt: [.36, .62, 110], churn: 1.1, sections: 'ramp', wedge: .22, cold: true, long: true }
 };
 export const SIZE_NAMES = ['Solid', 'Heavy', 'Code Red'];
 export const ASSIST_NAMES = ['Guided', 'Natural', 'Raw'];

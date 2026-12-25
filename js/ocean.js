@@ -1,7 +1,7 @@
 // One continuous mesh for the whole sea. Its columns bunch up around the surfer and around the folding part of each wave.
 import * as THREE from 'three';
 import { NC, NP, NW } from './sim.js';
-import { COMMON, SKY, WAVE, BATHY, SPLASH } from './glsl.js';
+import { COMMON, SKY, WAVE, BATHY, SPLASH, SILT, WAKE } from './glsl.js';
 import { LITE, defines } from './device.js';
 const NX = LITE ? 216 : 288, NZ = LITE ? 208 : 224;
 export function waveTextures(buf) {
@@ -22,7 +22,7 @@ float gX(int i){return uGX[i>>2][i&3];} float gZ(int j){return uGZ[j>>2][j&3];}`
 // The surface is worked out once per frame, one texel per grid vertex, and both eyes read the result.
 // o0 = position, wave index + old whitewater   o1 = normal (octahedral), foam, fold + stretch
 // o2 = tangent, phase, sky visibility          o3 = thickness, arclength, label, height scale
-const SURF = `${COMMON}${WAVE}${SPLASH}${HULL}${BOIL}${GRID}
+const SURF = `${COMMON}${WAVE}${WAKE}${SPLASH}${HULL}${BOIL}${GRID}
 uniform sampler2D tWW; uniform vec3 uEye;
 layout(location=0) out highp vec4 o0; layout(location=1) out highp vec4 o1; layout(location=2) out highp vec4 o2; layout(location=3) out highp vec4 o3;
 float rowGap;
@@ -34,7 +34,7 @@ void main(){
   rowGap=j<${NZ - 1}?gZ(j+1)-z:z-gZ(j-1);
   int w=nearW(X); Srf s=surf(X,z,w); vec3 P=s.P; float H=uW0[w].z;
   // whitewater left behind by every wave that has already broken here
-  float tr=0.; for(int k=0;k<${NW};k++){float b=uW0[k].x-X-uW0[k].z*.5;float q=phs(k,z);tr=max(tr,ss(.62,.85,q)*uW2[k].x*step(0.,b)*exp(-max(0.,b)/(uW0[k].z*8.)));}
+  float tr=wake(X,z);
   float D=distance(uEye,P),nr=ss(1.2,4.5,D);
   // Where the lip lands. The simulated rebound is squashed into a low broken apron and leans shoreward, the way the lip was
   // travelling. Everything above that is airborne water, which spray.js draws as haze.
@@ -73,16 +73,17 @@ void main(){
   o2=vec4(s.TX.xy,s.p,s.ao);
   o3=vec4(s.th,s.tex,s.xi,s.hs);
 }`;
-const VS = `${COMMON}${WAVE}${GRID}
+const VS = `${COMMON}${WAVE}${GRID}${SILT}
 #ifdef LITE
 ${BATHY}
 varying vec4 vM,vE;
 #endif
 uniform highp sampler2D tS0,tS1,tS2,tS3;
-varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec4 vC;
+varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt;
 void main(){
   ivec2 q=ivec2(position.xy+.5); vec4 a=texelFetch(tS0,q,0),b=texelFetch(tS1,q,0),c=texelFetch(tS2,q,0),d=texelFetch(tS3,q,0);
   float X=gX(q.x),z=gZ(q.y),H; int w=int(a.w); H=uW0[w].z; vP=a.xyz;
+  vSilt=silt(vP.xz);
   vN=vec3(b.x,1.-abs(b.x)-abs(b.y),b.y); if(vN.y<0.)vN.xz=(1.-abs(vN.zx))*vec2(vN.x<0.?-1.:1.,vN.z<0.?-1.:1.); vN=normalize(vN);
   vT=vec3(c.xy,0.); vFold=vec2(floor(b.w)/255.,fract(b.w)/.99);
   // Local transverse coordinates and distance down the tube to daylight, in wave heights.
@@ -151,7 +152,7 @@ vec4 swell(vec2 q,float t){
 }
 uniform vec4 uWind;uniform float uPeak,uRailSide;uniform vec3 uLand;uniform sampler2D tMountain;
 uniform sampler2D tFo,tDi; uniform vec4 uFo; uniform float uT,uUnder,uMurk; uniform vec3 uTint; uniform sampler2D tN,tWW,tLace,tReef,tCau;
-varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec4 vC;
+varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt; uniform vec4 uSilt;
 vec4 boil(vec2 q,float l,vec2 dx,vec2 dy){l=mod(l,32.);float a=floor(l);return mix(textureGrad(tBoil,vec3(q,a),dx,dy),textureGrad(tBoil,vec3(q,mod(a+1.,32.)),dx,dy),l-a);}
 void main(){
   vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT); vec3 B=cross(T,N0);
@@ -238,11 +239,11 @@ ${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
     float nv=sat(dot(N,V)),sunUp=uSunDir.y;
     // ---- light that goes into the water ----
     vec3 Rr=refract(-V,normalize(mix(N0,N,mix(.76,.38,ss(4.,30.,D)))),.7519); float ty=max(-Rr.y,.0),t=min(d0/max(ty,.02),45.); float deep=ss(4.,18.,dB);
-    vec3 ext=vec3(.51,.155,.106)/uTint; vec3 light=uSunCol*(.25+.75*sunUp)*.62+amb*.8;
+    vec3 ext=vec3(.51,.155,.106)/uTint+vSilt*vec3(1.1,1.2,1.5); vec3 light=uSunCol*(.25+.75*sunUp)*.62+amb*.8;
     vec3 wb=mix(vec3(.006,.097,.115),vec3(.003,.024,.058),deep)*uTint; wb=mix(wb,vec3(.002,.063,.085)*uTint,ss(.15,.5,vB.w*ss(.1,.4,p))*(1.-deep)*.8);
-    wb=mix(wb,vec3(.055,.265,.275)*uTint,max(sat(cov*1.1)*(1.-.6*wall)*.62,milk*.80)); // milky, bubble-filled water around foam
+    wb=mix(wb,uSilt.rgb,vSilt); wb=mix(wb,mix(vec3(.055,.265,.275)*uTint,uSilt.rgb*1.9+.03,vSilt),max(sat(cov*1.1)*(1.-.6*wall)*.62,milk*.80)); // milky, bubble-filled water around foam
     vec3 refr=wb*light*(1.-exp(-t*vec3(.30,.24,.22)))*mix(.45,1.,ao);
-    float rf=ss(48.,4.,D)*.72*(1.-wall*.69)*(1.-.8*ss(.12,.55,vB.w*max(0.,vP.y)*.22)*ss(.1,.3,p))*(1.-.75*ss(.1,.7,cov))*(1.-.85*ss(.08,.7,F.g)); if(dB<13.&&rf>.01&&ty>.03){
+    float rf=ss(48.,4.,D)*.72*(1.-wall*.69)*(1.-.8*ss(.12,.55,vB.w*max(0.,vP.y)*.22)*ss(.1,.3,p))*(1.-.75*ss(.1,.7,cov))*(1.-.85*ss(.08,.7,F.g))*(1.-vSilt)*(1.-vSilt); if(dB<13.&&rf>.01&&ty>.03){
       float lod=.2+log2(max(1.,.15*(D+t)/max(nv,.10))); vec2 h=vP.xz+Rr.xz*t; float hh=textureLod(tReef,h/13.,lod+2.5).a*1.2; t=max(t-hh*.8/max(ty,.02),.05); h=vP.xz+Rr.xz*t;
       vec4 r=textureLod(tReef,h/13.,lod); r.rgb*=.66; float big=textureLod(tReef,h/171.,3.).a; vec3 rc=mix(r.rgb,vec3(.50,.44,.32)*(.8+.4*textureLod(tN,h/2.,lod).z),ss(150.,260.,h.x)*.75); rc*=.80+.5*big;
       vec2 cu=h/4.6; float cz=min(textureLod(tCau,cu+uT*vec2(.028,.018),max(lod-1.,0.)).r,textureLod(tCau,cu*.83-uT*vec2(.022,-.026),max(lod-1.,0.)).g); cz=cz*cz*5.;
@@ -252,7 +253,7 @@ ${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
     if(cov>.04&&cov<.9&&D<60.){float s=texture2D(tLace,((g1>.5?ua:ub)+uSunDir.xz*.22)/10.5).r*.6+lb.g*.4;refr*=1.-.50*ss(0.,.16,s-(1.-cov*1.16))*(1.-foam);} // foam throws its shadow into the water
     refr*=mix(shade,1.,.25);
     // sun glowing through the thin lip and crest
-    float ph=.26+1.5*pow(sat(dot(-V,uSunDir)*.6+.4),3.); vec3 sss=mix(uSunCol,vec3(dot(uSunCol,vec3(.333))),.7)*vec3(.072,.56,.49)*uTint*exp(-vA.w*vec3(1.15,.34,.30))*ph*vB.w*ss(.22,.45,p);
+    float ph=.26+1.5*pow(sat(dot(-V,uSunDir)*.6+.4),3.); vec3 sss=mix(uSunCol,vec3(dot(uSunCol,vec3(.333))),.7)*mix(vec3(.072,.56,.49)*uTint,uSilt.rgb*2.6,vSilt*.75)*exp(-vA.w*vec3(1.15,.34,.30))*ph*vB.w*ss(.22,.45,p);
     float fingers=texture2D(tLace,ribUV*vec2(.13,.85)+uT*vec2(.058,.006)).r;
 
     float striae=max(.15,mix(.62,.24+.41*stk+.64*rib.y+.44*fingers+.32*(n1.x-.5),mix(.22,1.,live))+1.27*focus+.75*longR.w*live);
@@ -315,10 +316,10 @@ ${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
     col=mix(col,amb*vec3(.20,.48,.51),.17*haze);
   } else {
     // looking up from below: the bright circle overhead, mirror-like water around it
-    vec3 n=-normalize(mix(N0,N,.45)); vec3 Rf=refract(-V,n,1.333); vec3 teal=vec3(.02,.20,.24)*uTint*(uSunCol*.3+amb); float k=ss(.0,.30,dot(Rf,N0))*step(.001,dot(Rf,Rf)); vec3 s=dot(Rf,Rf)>.001?skyLod(normalize(vec3(Rf.x,abs(Rf.y)+.05,Rf.z)),2.5)*.9+uSunCol*4.*pow(sat(dot(normalize(Rf+1e-5),uSunDir)),220.):teal;
+    vec3 n=-normalize(mix(N0,N,.45)); vec3 Rf=refract(-V,n,1.333); vec3 teal=mix(vec3(.02,.20,.24)*uTint,uSilt.rgb*1.6,uSilt.w)*(uSunCol*.3+amb); float k=ss(.0,.30,dot(Rf,N0))*step(.001,dot(Rf,Rf)); vec3 s=dot(Rf,Rf)>.001?skyLod(normalize(vec3(Rf.x,abs(Rf.y)+.05,Rf.z)),2.5)*.9+uSunCol*4.*pow(sat(dot(normalize(Rf+1e-5),uSunDir)),220.):teal;
     float Fr=1.-k*(1.-pow(1.-sat(abs(dot(V,n))),4.)); col=mix(s,teal,Fr); col*=.55+.9*n1.z; col=mix(col,uUnder>.5?teal*(.42+.75*ca*ca+.25*n1.x):max(fc,vec3(.86,.90,.92)*(uSunCol*.20+amb*.62)*(.72+.28*ca)),foam*.92);
   }
-  if(uUnder>.5){vec3 uc=vec3(.008,.11,.145)*uTint*(uSunCol*.35+amb); col=mix(uc,col,exp(-D*.13)); col=mix(col,vec3(.30,.52,.55)*(uSunCol*.20+amb*.32)*(.6+.8*sat(-V.y)),(1.-exp(-D*uMurk*3.2))*ss(.02,.3,uMurk));}
+  if(uUnder>.5){vec3 uc=mix(vec3(.008,.11,.145)*uTint,uSilt.rgb,uSilt.w)*(uSunCol*.35+amb); col=mix(uc,col,exp(-D*(.13+.9*uSilt.w))); col=mix(col,vec3(.30,.52,.55)*(uSunCol*.20+amb*.32)*(.6+.8*sat(-V.y)),(1.-exp(-D*uMurk*3.2))*ss(.02,.3,uMurk));}
   else {float fo=1.-exp(-D/3800.); col=mix(col,uHor*.93,fo*fo*.96+fo*.04);}
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
@@ -329,7 +330,7 @@ ${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
 const FS_LITE = `${COMMON}${HULL}
 uniform highp sampler2DArray tRipple,tBoil; uniform samplerCube tEnv; uniform vec4 uWind,uFo; uniform float uRailSide,uT,uUnder,uMurk;
 uniform vec3 uTint,uSunDir,uSunCol,uHor,uZen; uniform sampler2D tFo,tDi,tN,tWW,tLace,tReef,tCau;
-varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB,vC,vM,vE;
+varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB,vC,vM,vE; varying float vSilt; uniform vec4 uSilt;
 void main(){
   vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT),B=cross(T,N0),amb=mix(uHor,uZen,.55);
   float p=vA.x,ao=vA.z,xi=vB.z,wall=vM.x,curt=vM.y,tube=vM.z,rim=vM.w,pitch=max(wall,curt),dB=vE.x; vec2 uv=vB.xy;
@@ -374,18 +375,18 @@ ${CONTACT}
     float nv=sat(dot(N,V)),d0=max(dB+vP.y,.15),deep=ss(4.,18.,dB); vec3 light=uSunCol*(.25+.75*uSunDir.y)*.62+amb*.8;
     // ---- light coming up out of the water
     vec3 Rr=refract(-V,normalize(mix(N0,N,mix(.76,.38,far))),.7519); float ty=max(-Rr.y,0.),t=min(d0/max(ty,.02),45.);
-    vec3 wb=mix(vec3(.006,.097,.115),vec3(.003,.024,.058),deep); wb=mix(wb,vec3(.002,.063,.085),ss(.15,.5,vB.w*ss(.1,.4,p))*(1.-deep)*.8);
-    wb=mix(wb,vec3(.055,.265,.275),max(sat(cov*1.1)*(1.-.6*wall)*.62,sat(max(F.g,vA.y*vB.w))*.80))*uTint;
+    vec3 wb=mix(vec3(.006,.097,.115),vec3(.003,.024,.058),deep); wb=mix(wb,vec3(.002,.063,.085),ss(.15,.5,vB.w*ss(.1,.4,p))*(1.-deep)*.8)*uTint;
+    wb=mix(wb,uSilt.rgb,vSilt); wb=mix(wb,mix(vec3(.055,.265,.275)*uTint,uSilt.rgb*1.9+.03,vSilt),max(sat(cov*1.1)*(1.-.6*wall)*.62,sat(max(F.g,vA.y*vB.w))*.80));
     vec3 refr=wb*light*(1.-exp(-t*.25))*mix(.45,1.,ao);
-    float rf=ss(34.,4.,D)*.72*(1.-wall*.69)*(1.-.8*ss(.12,.55,vB.w*max(0.,vP.y)*.22)*ss(.1,.3,p))*(1.-.75*ss(.1,.7,cov))*(1.-.85*ss(.08,.7,F.g));
+    float rf=ss(34.,4.,D)*.72*(1.-wall*.69)*(1.-.8*ss(.12,.55,vB.w*max(0.,vP.y)*.22)*ss(.1,.3,p))*(1.-.75*ss(.1,.7,cov))*(1.-.85*ss(.08,.7,F.g))*(1.-vSilt)*(1.-vSilt);
     if(dB<13.&&rf>.02&&ty>.03){ // the reef
       float lod=.2+log2(max(1.,.15*(D+t)/max(nv,.10))); vec2 h=vP.xz+Rr.xz*t; vec4 r=textureLod(tReef,h/13.,lod); r.rgb=mix(r.rgb*.66,vec3(.40,.35,.26),ss(150.,260.,h.x)*.75);
       float cz=textureLod(tCau,h/4.6+uT*vec2(.028,.018),lod).r; cz*=cz*3.2; vec3 li=uSunCol*(.46+.90*cz)*uSunDir.y*mix(.3,1.,ao)*shade+amb*.7;
-      refr=mix(refr,refr*.9+r.rgb*li*exp(-vec3(.51,.155,.106)/uTint*(t*1.3+d0*1.3+.6)),rf);
+      refr=mix(refr,refr*.9+r.rgb*li*exp(-(vec3(.51,.155,.106)/uTint+vSilt*vec3(1.1,1.2,1.5))*(t*1.3+d0*1.3+.6)),rf);
     }
     refr*=mix(shade,1.,.25);
     // sun glowing through the thin lip and crest
-    float fwd=sat(dot(-V,uSunDir)*.6+.4),lens=sat(1.65*(.36+focus)+.3*longR.w*live); vec3 sss=mix(uSunCol,vec3(dot(uSunCol,vec3(.333))),.7)*vec3(.052,.476,.456)*uTint*exp(-vA.w*vec3(1.15,.34,.30))*(.26+1.5*fwd*fwd*fwd)*vE.w*(.81+.52*lens);
+    float fwd=sat(dot(-V,uSunDir)*.6+.4),lens=sat(1.65*(.36+focus)+.3*longR.w*live); vec3 sss=mix(uSunCol,vec3(dot(uSunCol,vec3(.333))),.7)*mix(vec3(.052,.476,.456)*uTint,uSilt.rgb*2.4,vSilt*.75)*exp(-vA.w*vec3(1.15,.34,.30))*(.26+1.5*fwd*fwd*fwd)*vE.w*(.81+.52*lens);
     float striae=max(.15,mix(.62,.24+.85*stk+.64*rib.y+.32*(n1.x-.5),mix(.22,1.,live))+1.27*focus+.75*longR.w*live);
     refr*=1.-.48*tube; refr+=sss*.31*striae+amb*vec3(.008,.147,.135)*wall*exp(-.24*vA.w)*striae;
     float inc=sat(dot(-V,uSunDir)*.50+.50); if(tube>.01)refr+=tube*exp(-vec3(2.85,.54,.23)*max(.05,vA.w*(.96-.94*focus)))*(amb*.56+uSunCol*(.056+.28*pow(inc,6.)))*(.076+.95*lens*lens);
@@ -407,11 +408,11 @@ ${CONTACT}
     col=mix(col,max(fc+sss*.42*(1.-body*.6),col*.47),foam); col=mix(col,(amb*.73+uSunCol*.68)*(.29+.36*lace),sat(.40*rim*lace+.70*torn*ss(.36,.77,la.g)));
     col=mix(col,amb*vec3(.20,.48,.51),.17*ss(2.,30.,D)*wall*ss(.45,.67,p));
   } else { // looking up from below
-    vec3 n=-normalize(mix(N0,N,.45)),Rf=refract(-V,n,1.333),teal=vec3(.02,.20,.24)*uTint*(uSunCol*.3+amb); float in2=dot(Rf,Rf),k=ss(.0,.30,dot(Rf,N0))*step(.001,in2);
+    vec3 n=-normalize(mix(N0,N,.45)),Rf=refract(-V,n,1.333),teal=mix(vec3(.02,.20,.24)*uTint,uSilt.rgb*1.6,uSilt.w)*(uSunCol*.3+amb); float in2=dot(Rf,Rf),k=ss(.0,.30,dot(Rf,N0))*step(.001,in2);
     vec3 s=in2>.001?textureLod(tEnv,vec3(Rf.x,abs(Rf.y)+.05,Rf.z),1.).rgb*.9+uSunCol*4.*pow(sat(dot(normalize(Rf+1e-5),uSunDir)),220.):teal; float Fr=1.-k*(1.-pow(1.-sat(abs(dot(V,n))),4.));
     col=mix(mix(s,teal,Fr)*(.55+.9*n1.z),uUnder>.5?teal*(.92+.25*n1.x):max(fc,vec3(.80,.84,.86)*(uSunCol*.20+amb*.62)),foam*.92);
   }
-  if(uUnder>.5){vec3 uc=vec3(.008,.11,.145)*uTint*(uSunCol*.35+amb); col=mix(uc,col,exp(-D*.13)); col=mix(col,vec3(.30,.52,.55)*(uSunCol*.20+amb*.32)*(.6+.8*sat(-V.y)),(1.-exp(-D*uMurk*3.2))*ss(.02,.3,uMurk));}
+  if(uUnder>.5){vec3 uc=mix(vec3(.008,.11,.145)*uTint,uSilt.rgb,uSilt.w)*(uSunCol*.35+amb); col=mix(uc,col,exp(-D*(.13+.9*uSilt.w))); col=mix(col,vec3(.30,.52,.55)*(uSunCol*.20+amb*.32)*(.6+.8*sat(-V.y)),(1.-exp(-D*uMurk*3.2))*ss(.02,.3,uMurk));}
   else {float fo=1.-exp(-D/3800.); col=mix(col,uHor*.93,fo*fo*.96+fo*.04);}
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>

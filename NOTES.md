@@ -76,3 +76,14 @@ Each new break is a simplified version of what its sea floor does to the swell. 
 - Not yet tried on a headset: the two-column menu with 16 rows, the squat and sit with tracked hands, and frame rate at the new shores.
 
 References: [Praia do Norte](https://en.wikipedia.org/wiki/Praia_do_Norte_(Nazar%C3%A9)), [the North Canyon](https://surfsimply.com/magazine/the-riders-of-the-north-canyon), [Fort of São Miguel Arcanjo](https://en.wikipedia.org/wiki/Fort_of_S%C3%A3o_Miguel_Arcanjo), [Pe‘ahi](https://en.wikipedia.org/wiki/Peahi,_Hawaii), [NASA on Maui's waves](https://science.nasa.gov/earth/earth-observatory/mauis-iconic-waves-149818), [Mavericks](https://en.wikipedia.org/wiki/Mavericks_Beach) and [mapping of the Mavericks reef](https://sanctuarysimon.org/2007/05/high-resolution-mapping-of-mavericks/).
+
+## Fifth pass: shorelines, water color, foam, turns and hold-downs
+
+- **Shores.** `js/headland.js` now follows a line of points along the water, so a headland can stand out with a bay behind it. Nazaré has Praia do Norte on the surfer's left, the lighthouse on a narrow point close by on the right, and the town beach set back beyond it. The coasts at Nazaré, Jaws and Mavericks run on until haze hides them, so no cliff ends in a cut edge. All seven breaks have moving lines of surf and rocks at the waterline.
+- **Water.** Each break has its own clean-water color and a haze of sand or soil that thickens toward shore and with the swell. The colors are judged by eye from descriptions, not measured.
+- **Foam.** Foam stays longer and covers more on bigger days and at heavier breaks (`churn`). At Code Red you come up into it.
+- **Turns.** Before this pass the board could not turn past the beach direction, so a cutback was impossible. The turn now continues round while the shoulder is open, and is held back near the pocket.
+- **Hold-downs.** Time and depth depend on wave height, the break and how you fell. The bottom limits the depth. In the worst ones the next wave goes over you too.
+- **Checked on a computer:** the five test scripts, every break with both water shaders, a phone-sized page and the drawn headset menu. On a Mac the frame time matched the previous build at Nazaré and Jaws, with 14% more triangles at Nazaré.
+- **Not yet tried on a headset:** frame rate, the 17-row menu, a cutback by leaning, and how a 20-second hold-down feels.
+- From high above, the surf lines near shore show a repeating pattern. It is not noticeable from the water.
