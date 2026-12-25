@@ -46,6 +46,7 @@ On touch screens, slide the left pad to vary rail pressure. Use the right button
 - `node tools/test-session.mjs` asserts 96 assisted drops and input behavior. `node tools/test-ride.mjs` reports the outcome of 72 longer rides with varied assistance and wave seeds. Wipeouts are possible. Use `node tools/test-ride.mjs -lean` for carving and stall diagnostics.
 - Example URL options include `?spot=teahupoo&size=1&dir=left&assist=0&start=drop&wind=offshore&time=gold&clouds=scattered&crowd=1&steer=stick`. Time accepts dawn, day or gold. Cloud cover accepts clear, scattered or squall. Wind accepts glass, offshore, trade or onshore.
 - The baked assets are included. To regenerate the extra skies run `sh tools/bake-skies.sh` with GCC, OpenMP and ImageMagick installed. The original bake sequence is bake.c, bake-reef.c (0–3), bake-foam.c, bake.py, bake-board.py and bake-body.py with MakeHuman data. bake-fluid.c and bake-fluid.py provide the impact simulation and bake-boil.c provides churning foam.
+- Quest and Pico browsers load a lighter build of the water, sky reflections and spray automatically (`js/device.js`). Add `?lite=1` to preview it on a computer, or `?lite=0` to turn it off.
 - For slower headsets choose **Smoother** before entering VR. Resolution and spray density also adapt to missed frames. See [the visual assessment and hardware checklist](NOTES.md).
 
 ## Credits

@@ -1,4 +1,5 @@
 // Every surf spot is data. dir: -1 = left (surfer goes left facing the beach), +1 = right.
+// Code Red is sized from photographs: a crouched surfer is about a tenth of the face at Teahupo'o.
 // H = wave face height in metres, hollow 0..1 (0 = crumbling shoulder, 1 = square barrel).
 export const BREAKS = {
   teahupoo: { name: "Teahupo'o", sub: 'Tahiti · shallow reef slab', dir: -1, sizes: [6, 9.5, 15], hollow: 1, vp: 7.0, env: 'tahiti', depth: 1.9, lagoon: 3.2, tint: [1, 1, 1], boats: true, sections: 'slab' },

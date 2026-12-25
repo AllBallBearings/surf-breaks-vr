@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { NW } from './sim.js';
 import { COMMON, WAVE } from './glsl.js';
+import { LITE } from './device.js';
 export const SPAN = 102.4, GEN = 2.6;
 const rt = (n, f = THREE.LinearFilter) => new THREE.WebGLRenderTarget(n, n, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: f, magFilter: f, generateMipmaps: false });
 const HEAD = `${COMMON}
@@ -50,18 +51,19 @@ export class Foam {
   }
   reset() { this.wipe = true; }
   draw(R, m, dst) { this.tri.material = m; R.setRenderTarget(dst); R.render(this.sc, this.cam); }
-  // x,z: the surfer in water coordinates. half: spread the work over two frames (headset)
+  // x,z: the surfer in water coordinates. half: move the water on one frame and the foam on the next, so no frame carries it all (headset)
   step(R, dt, x, z, half) {
-    const U = this.U, u = this.u, S = SPAN, cell = S / 256; this.acc = (this.acc || 0) + dt; if (half && (this.odd ^= 1)) return; dt = Math.min(this.acc, .034); this.acc = 0;
+    const U = this.U, u = this.u, S = SPAN, cell = S / 256; this.acc = (this.acc || 0) + dt; const second = half && (this.odd ^= 1) && this.o && !this.wipe, first = !second; if (!half) this.odd = 0; let ph = this.ph?.[0] || 0;
+    if (first) { if (half) this.odd = 0; dt = Math.min(this.acc, .034); this.acc = 0;
     const ox = Math.round((x - S * .5) / cell) * cell, oz = Math.round((z - S * .5) / cell) * cell; if (!this.o || this.wipe) { this.o = [ox + 9 * S, oz]; this.wipe = false; }
     u.uWin.value.set(ox, oz, S, 1 / S); u.uShift.value.set((ox - this.o[0]) / S, (oz - this.o[1]) / S); this.o = [ox, oz]; u.uDt.value = dt; this.t += dt;
-    const ph = (this.t / GEN) % 1, ph2 = (ph + .5) % 1, l = this.ph || [0, 0]; u.uGen.value.set(ph < l[0] ? 0 : 1, ph2 < l[1] ? 0 : 1); this.ph = [ph, ph2];
+    ph = (this.t / GEN) % 1; const ph2 = (ph + .5) % 1, l = this.ph || [0, 0]; u.uGen.value.set(ph < l[0] ? 0 : 1, ph2 < l[1] ? 0 : 1); this.ph = [ph, ph2]; }
     const xr = R.xr.enabled, tgt = R.getRenderTarget(), ac = R.autoClear, sh = R.shadowMap.autoUpdate; R.xr.enabled = false; R.autoClear = false; R.shadowMap.autoUpdate = false;
     const { v, p, d, f } = this, sw = a => a.reverse();
-    u.tV.value = v[0].texture; this.draw(R, this.mV, v[1]); sw(v); u.tV.value = v[0].texture;
-    for (let i = 0; i < 4; i++) { this.first.value = i ? 0 : 1; u.tP.value = p[0].texture; this.draw(R, this.mP, p[1]); sw(p); } u.tP.value = p[0].texture; this.draw(R, this.mG, v[1]); sw(v); u.tV.value = v[0].texture;
-    u.tD.value = d[0].texture; this.draw(R, this.mD, d[1]); sw(d); u.tF.value = f[0].texture; this.draw(R, this.mF, f[1]); sw(f);
-    R.setRenderTarget(tgt); R.xr.enabled = xr; R.autoClear = ac; R.shadowMap.autoUpdate = sh; u.uHit.value.z = 0;
-    U.tFo.value = f[0].texture; U.tDi.value = d[0].texture; U.uFo.value.set(ox, oz, 1 / S, ph); // weight of each drift generation is a triangle in its age
+    if (first) { u.tV.value = v[0].texture; this.draw(R, this.mV, v[1]); sw(v); u.tV.value = v[0].texture;
+    for (let i = 0; i < (LITE ? 3 : 4); i++) { this.first.value = i ? 0 : 1; u.tP.value = p[0].texture; this.draw(R, this.mP, p[1]); sw(p); } u.tP.value = p[0].texture; this.draw(R, this.mG, v[1]); sw(v); u.tV.value = v[0].texture; }
+    if (second || !half) { u.tD.value = d[0].texture; this.draw(R, this.mD, d[1]); sw(d); u.tF.value = f[0].texture; this.draw(R, this.mF, f[1]); sw(f); }
+    R.setRenderTarget(tgt); R.xr.enabled = xr; R.autoClear = ac; R.shadowMap.autoUpdate = sh; if (first && half) return; u.uHit.value.z = 0;
+    U.tFo.value = f[0].texture; U.tDi.value = d[0].texture; U.uFo.value.set(this.o[0], this.o[1], 1 / S, ph); // weight of each drift generation is a triangle in its age
   }
 }

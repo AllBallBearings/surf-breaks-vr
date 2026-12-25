@@ -144,7 +144,7 @@ export function coast(U,tahiti) {
   geo.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
   geo.setAttribute('info',new THREE.Float32BufferAttribute(attr,4));
   const material=new THREE.ShaderMaterial({
-    side:THREE.DoubleSide,vertexColors:true,uniforms:U,
+    side:THREE.DoubleSide,vertexColors:true,uniforms:U,alphaToCoverage:true, // smooth leaf edges through the multisampled frame
     vertexShader:`
       uniform float uT;uniform vec4 uWind;
       attribute vec4 info;varying vec3 c,p,data;
@@ -160,7 +160,7 @@ export function coast(U,tahiti) {
       varying vec3 c,p,data;
       void main(){
         vec3 V=cameraPosition-p;
-        float D=length(V);V/=D;
+        float D=length(V),edge=1.;V/=D;
         vec3 N=normalize(cross(dFdx(p),dFdy(p)));
         vec3 amb=mix(uHor,uZen,.45),col=c;
         float nl=max(0.,dot(N,uSunDir));
@@ -169,7 +169,8 @@ export function coast(U,tahiti) {
           vec2 coord=clamp(data.yz,.009,.991);
           vec2 uv=(vec2(mod(tile,4.),3.-floor(tile*.25))+coord)*.25;
           vec4 t=texture2D(tGrove,uv);
-          if(t.a<(tile<4.?.30:.43))discard;
+          edge=(t.a-(tile<4.?.30:.43))/max(fwidth(t.a),.001)+.5;
+          if(edge<=0.)discard;
           float light=tile<4.?.20+.46*abs(dot(N,uSunDir)):.26+.39*coord.y;
           light*=.86+.27*sin(p.z*.47+p.x*.64);
           col*=t.rgb*(.59*amb+light*uSunCol*.60);
@@ -209,7 +210,7 @@ export function coast(U,tahiti) {
           }
         }
         float fog=1.-exp(-D*.00031);
-        gl_FragColor=vec4(mix(col,uHor*.81,fog),1.);
+        gl_FragColor=vec4(mix(col,uHor*.81,fog),min(edge,1.));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
