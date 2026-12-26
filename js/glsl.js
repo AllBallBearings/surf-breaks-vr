@@ -29,6 +29,13 @@ vec3 skyLod(vec3 d,float l){
   return sky;
 }
 `;
+// What the eye sees underwater where there is nothing left to see. The sea bed, the surface and the backdrop all fade to this same colour, so none of them shows an edge.
+// Needs uTint, uSilt, uMurk and the sky's light uniforms. d = view direction.
+export const ABYSS = `
+vec3 abyssClear(){return mix(vec3(.008,.11,.145)*uTint,uSilt.rgb,uSilt.w)*(uSunCol*.35+mix(uHor,uZen,.55));}
+vec3 abyssFoam(vec3 d){return vec3(.30,.52,.55)*(uSunCol*.20+mix(uHor,uZen,.55)*.32)*(.6+.8*sat(d.y));}
+vec3 submerge(vec3 c,float D,vec3 d){return mix(mix(abyssClear(),c,exp(-D*(.13+.9*uSilt.w))),abyssFoam(d),(1.-exp(-D*uMurk*3.3))*ss(.02,.3,uMurk));}
+`;
 export const WAVE = `
 uniform vec4 uWind,uChop[${BANDS}];
 uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}],uW3[${NW}]; uniform float uT;
@@ -45,7 +52,7 @@ float lag(int i,float z,float time){
 float edgeXi(float p){return -.115+.049*ss(.435,.59,p);}
 float ligament(float z,float t,float H){
   float a=z/H,s=t*sqrt(9.81/H);
-  return (.027*sin(a*23.+s*2.)+.015*sin(a*46.-s*4.3)+.009*sin(a*76.+s*3.1))*(.54+.56*uWind.z);
+  return (.027*sin(a*23.+s*2.)+.015*sin(a*46.-s*4.3)+.009*sin(a*76.+s*3.1))*(.54+.56*uWind.z)*(.62+.85*sin(a*5.3+s*.7)*sin(a*2.9-s*.4+1.));
 }
 float phs(int i,float z){return P0((z-uW0[i].y)*uW0[i].w/uW0[i].z+lag(i,z,uT))*uW1[i].x*(1.-.62*ss(-15.,40.,z*uW0[i].w-uW1[i].z));}
 float hsv(int i,float z){return uW2[i].x*(1.-.5*ss(-15.,60.,z*uW0[i].w-uW1[i].z))*(1.+.05*sin(z*.05+uW1[i].w))*(1.-uW3[i].w*(1.-exp(-pow((z-uW3[i].z)/(uW0[i].z*2.4),2.))));}
@@ -60,7 +67,7 @@ Srf surf(float X,float z,int i){
     vec4 A=mix(textureLod(tA,u1,0.),textureLod(tA,u0,0.),ho),B=mix(textureLod(tB,u1,0.),textureLod(tB,u0,0.),ho),C=mix(textureLod(tC,u1,0.),textureLod(tC,u0,0.),ho);
     s.P+=vec3(H*h*A.x,H*h*A.y,0.);s.TX=vec3(1.+h*B.x,h*B.y,0.);
     TZ.x=H*(hz*A.x+h*(B.z*pz+B.x*xz));TZ.y=H*(hz*A.y+h*(B.w*pz+B.y*xz));
-    s.bend=C.z;s.strain=C.w;s.p=p;s.foam=C.y*ss(.0,.3,h);s.ao=C.x;s.th=A.w*H*h+(1.-h)*4.;s.tex=X+H*h*A.z;s.hs=h;}
+    s.bend=C.z;s.strain=C.w;s.p=p;s.foam=C.y*ss(.0,.3,h);s.ao=C.x;s.th=A.w*H*h+(1.-h)*4.;s.tex=X+H*h*A.z/max(ss(-5.5,-1.2,xi),.5);s.hs=h;}
   for(int j=0;j<${BANDS};j++){
     vec4 b=uChop[j];float q=dot(b.yz,vec2(X,z))-b.w*uT;
     s.P.y+=b.x*sin(q);vec2 d=b.x*cos(q)*b.yz;s.TX.y+=d.x;TZ.y+=d.y;
@@ -76,7 +83,7 @@ float silt(vec2 q){float n=sin(q.y*.021+2.*sin(q.x*.017))*sin(q.y*.0083+q.x*.012
 export const WAKE = `
 uniform float uFroth;
 float wash(vec2 q){float n=sin(q.y*.047+1.3*sin(q.x*.031))*sin(q.x*.052+q.y*.019+uT*.05)+.5*sin(q.y*.13+q.x*.09);return (.16+.62*uFroth)*ss(150.,310.,q.x+24.*n)*ss(-.9,.7,n+uFroth*.8);}
-float wake(float X,float z){float tr=0.;for(int k=0;k<${NW};k++){float b=uW0[k].x-X-uW0[k].z*.5;float q=phs(k,z);tr=max(tr,ss(.62,.85,q)*uW2[k].x*step(0.,b)*exp(-max(0.,b)/(uW0[k].z*(8.+12.*uFroth)))*mix(1.,.80,ss(.3,2.5,b/uW0[k].z)));}
+float wake(float X,float z){float tr=0.;for(int k=0;k<${NW};k++){float b=uW0[k].x-X-uW0[k].z*(.5+.3*sin(z*.37+uT*.3)*sin(z*.13));float q=phs(k,z);tr=max(tr,ss(.62,.85,q)*uW2[k].x*ss(-.45,.35,b/uW0[k].z)*exp(-max(0.,b)/(uW0[k].z*(8.+12.*uFroth)))*mix(1.,.80,ss(.3,2.5,b/uW0[k].z)));}
   float n=sin(z*.061+1.7*sin(X*.043))*sin(X*.071+z*.023);return max(tr*(.93+.16*n)*ss(-85.,-15.,X),wash(vec2(X,z)));} // solid just behind the wave, then opening into lace; nothing out past the reef where no wave has broken
 
 `;
@@ -94,5 +101,7 @@ uniform highp sampler3D tSim; // uW3 = sim time per wave height travelled, loop 
 float simAge(int i,float z){return ${f(.47)}-(${f(.9)}+(z-uW0[i].y)*uW0[i].w/uW0[i].z+lag(i,z,uT))*uW3[i].x;}
 float loopL(int i){return 64.+fract(uW3[i].y/3.75)*60.;}
 float simV(float x,float zs,float l){return textureLod(tSim,vec3((x-.3)/2.6,zs,(l+.5)/125.),0.).r*1.6;}
-float simH(int i,float x,float z){float zs=z*uW0[i].w/(uW0[i].z*1.5),t=(simAge(i,z)-.45)*16.,b=ss(50.,63.,t),h=0.;if(b<1.)h=simV(x,zs,clamp(t,0.,63.))*(1.-b)*step(0.,t+1.);if(b>0.)h+=simV(x,zs,loopL(i))*b;return h;}
+// One bake is 1.5 wave heights wide. Two copies at unrelated widths, one of them mirrored, trade places along the crest so it never visibly repeats.
+float simV2(int i,float x,float z,float l){float q=z*uW0[i].w/uW0[i].z,s=uW1[i].w,k=ss(.3,.7,.5+.32*sin(q*.93+s)+.22*sin(q*2.17-s*1.7));return mix(simV(x,q/1.5,l),simV(x*.93+.05,.37-q/2.13,l),k);}
+float simH(int i,float x,float z){float t=(simAge(i,z)-.45)*16.,b=ss(50.,63.,t),h=0.;if(b<1.)h=simV2(i,x,z,clamp(t,0.,63.))*(1.-b)*step(0.,t+1.);if(b>0.)h+=simV2(i,x,z,loopL(i))*b;return h;}
 `;

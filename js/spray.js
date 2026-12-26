@@ -23,7 +23,7 @@ attribute float id; uniform int uHero; uniform float uAmt; uniform vec3 uSunDir;
 void main(){
   int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*917.13+1.); int ty=id<.30?0:id<.42?3:id<.54?4:5;
   float T=sqrt(H/9.81),life=ty==0?2.1:ty==3?1.15:ty==5?T*(1.05+.9*s0.y):1.5; float ph=uT/life+s0.x,cy=floor(ph),k=ph-cy,age=k*life; vec4 r=h4(id*413.7+cy*13.1),g=h4(id*735.3+cy*7.7+4.);
-  float zeta=ty==0?mix(1.32,-2.3,r.x):ty==3?mix(-.45,-2.6,r.x):ty==5?mix(-.92,-3.3,r.x*r.x*.55+r.x*.45):0.;
+  float zeta=ty==0?mix(1.32,-2.3,r.x):ty==3?mix(-.45,-2.6,r.x):ty==5?mix(-.92,-4.2,r.x*r.x*.55+r.x*.45):0.;
   float zb=W.y-dir*vp*age,z=zb+dir*zeta*H,xb=W.x-c*age+wobv(w,z); float S=uW1[w].x,p=P0(zeta+lag(w,z,uT-age))*S*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z)),hs=hsv(w,z)*ss(.0,.2,uW2[w].x);
   vec3 P=vec3(0.,-60.,0.); vec2 size=vec2(0.); float al=0.,book=2.,rot=0.,base=0.,flip=g.w>.5?1.:-1.,L=sqrt(H),shd=1.;
   if(ty==0){ // offshore wind tearing a veil off the crest
@@ -43,14 +43,14 @@ void main(){
   else if(ty==3){ // heavy droplets flung off the lip and out of the impact
     float on=ss(.47,.56,p)*ss(.86,.72,p)*mix(.4,1.,hol),lp=step(.5,r.w); float lip=edgeXi(p); vec4 A=mix(textureLod(tA,tuv(lip,p,1.),0.),textureLod(tA,tuv(lip,p,0.),0.),hol); P=lp>.5?vec3(xb+H*(lip+hs*A.x)+c*1.05*age,H*hs*A.y-3.*age*age+age*1.5,z):vec3(xb+H*1.15*hs+c*1.08*age,H*.16*hs+age*L*2.6*(.5+r.y)-4.6*age*age,z); P.xz+=uWind.xy*age*age*.12;size=H*vec2(.09+.22*k)*(.6+.6*r.z); al=on*1.2*ss(0.,.05,k)*(1.-k*.5); book=3.;}
   else if(ty==5){ // haze blown out of the impact: it leaves the toe of the lip low and shoreward, then hangs and drifts
-    float on=ss(.56,.64,p)*ss(.98,.80,p)*mix(.6,1.,hol),G=sqrt(9.81*H),thin=r.w*r.w;
+    float on=ss(.56,.64,p)*ss(1.,.86,p)*mix(.6,1.,hol),G=sqrt(9.81*H),thin=r.w*r.w;
     // A hollow lip lands like a plank, so the water leaves in a fan centred about 40 degrees above the flats.
     float ang=mix(.30,1.02,g.x),spd=G*mix(.45,1.15,r.y)*mix(.75,1.,hol),tau=T*(.34+.5*r.z),e=tau*(1.-exp(-age/tau));
     vec2 v0=vec2(c*.62+cos(ang)*spd,sin(ang)*spd);
     P=vec3(xb+H*(1.02+.30*g.y)+v0.x*e+uWind.x*(age-e)*.8,H*.03+v0.y*e-1.15*age*age,z+(g.z-.5)*G*.34*e+uWind.y*(age-e)*.8);
     vec2 sv=(viewMatrix*vec4(v0*exp(-age/tau)+vec2(uWind.x,-1.5)*.5,0.,0.)).xy; rot=atan(sv.y,sv.x);
-    size=H*vec2(.15+.40*k,.10+.32*k)*(.6+.75*r.z);
-    al=on*mix(.70,.34,thin)*ss(0.,.08,k)*pow(1.-k,1.1)*ss(-3.3,-2.3,zeta);
+    size=H*${LITE ? 'vec2(.15+.38*k,.10+.31*k)' : 'vec2(.18+.44*k,.13+.36*k)'}*(.6+.75*r.z);
+    al=on*mix(${LITE ? '.76,.38' : '.44,.24'},thin)*ss(0.,.08,k)*pow(1.-k,1.1)*ss(-4.2,-2.9,zeta);
     book=g.w<.22?1.:2.; if(book<1.5){size*=.62;al*=1.35;} shd=.72+.28*r.w;}
   else { // spit: the barrel exhales
     // Each parcel retains its radial position as the jet expands. Don't re-seed in flight.
@@ -179,7 +179,7 @@ export class LipSpray {
 }
 // Droplets from the fluid simulation. Each instance is one slot of flight paths in one stretch of the crest; the stretches stay put while the break runs past.
 const NS = 1536, FAR = 768, TA = 4, TB = 5, DUP = 2; // every path is flown by two droplets a moment apart
-const FS2 = FS.replace('min(a,.96)', 'min(a,.94)').replace('*.29*vK.z', '*.40*vK.z').replace('.36+.64*', '.58+.55*').replace('smoothstep(.10,.75,', 'smoothstep(.0,.45,');
+const FS2 = FS.replace('min(a,.96)', 'min(a,.94)').replace('*.29*vK.z', '*.33*vK.z').replace('.36+.64*', '.44+.62*').replace('smoothstep(.10,.75,', 'smoothstep(.0,.45,');
 export class SimSpray {
   constructor(U) {
     const n = (NS * TA + FAR * TB) * DUP, id = new Float32Array(n * 2), ord = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(((i * 7919 + 104729) % 65537) / 65537 * (i + 1)); [ord[i], ord[j]] = [ord[j], ord[i]]; }

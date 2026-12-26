@@ -133,3 +133,21 @@ Pipeline, Teahupo'o, Sunset and Waimea have a fourth size, `Small`. Nazaré, Jaw
 - It is the last entry in `sizes`, so saved settings and links keep their meaning. `sizesAt()` lists the sizes of a break, smallest first. Moving to a break without a small day falls back to Solid.
 - Anything looked up by size needs a fourth value. Water clarity (`worse` in `js/main.js`) lacked one at first, which gave brown water and black holes in the foam.
 - There is little headroom in a 9 ft barrel. With Raw help the lip can catch a surfer who stands tall, so crouch.
+
+## Whitewater that looks and moves like water
+
+Chosen target: the best picture that still runs on a Quest 2, so nothing here needs a new engine, a post-process or WebGPU.
+
+| What looked wrong | Cause | Change |
+|---|---|---|
+| Whitewater was one flat white | Sunlit foam clipped, and the grid's lumps never reached the normals | `FOAMLIGHT` in `ocean.js` shades hollows blue-grey; `lumps()` now tilts the normals; foam edges thin out before they end; the hair-fine lines in `boil.webp` are filtered away |
+| A mound of foam in front of the wave, and the surfer stuck in it | `ocean.js` draws a splash apron that `sim.js` knows nothing about | The apron is about half as tall and opens around the board and the eye. At Pipeline, water drawn above the board fell from .6-1.0 m to .05 m |
+| The splash repeated along the crest | One bake, tiled every 1.5 wave heights | `simV2()` trades between two copies at unrelated widths. Foam loops run at a different moment in each patch |
+| Foam slid over the sea like glass | It was stored on grid labels, which do not follow the water | `CARRY` in `foam.js` moves it with the same flow the surfer feels, kept in `zw` of the velocity texture. A dab ahead of a wave now moves 2.16 m where the water moves 2.07 m; it used to go .26 m the other way |
+| Streaks and a line on the back of the wave | The barrel's extra arclength was squeezed in behind the crest, where the texture stretched, then ran backwards | The back uses its own coordinate, traded for the front's in ragged patches (`BACKUV`) |
+| Land seen from below with no sea bed after a wipeout | `under` went false on surfacing while the eye still dipped below; the sea bed was a 90 m square, fogged to a different colour from the backdrop | The eye is tested against the water itself; the bed reaches about 270 m each way; sea bed, surface and backdrop share `ABYSS` |
+
+- `CARRY` repeats the drawback flow in `Surfer.step()` (`q`, `orbitalScale`). Change them together.
+- Cost, in a software renderer on the headset path: drawing is level with the build before, within noise of about 10-20%, and the foam step is about 10% dearer. When comparing two builds, swap the order: whichever page is measured second reads slower.
+- Not done: a finer splash bake (`tools/bake-fluid.c`). The lip's edge is still a solid sheet and still looks a little toothed, and a pale wedge shows where the tube closes.
+- **Not yet tried on a headset:** frame rate, and how the moving foam feels.

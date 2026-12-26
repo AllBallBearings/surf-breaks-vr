@@ -514,8 +514,9 @@ function frameStep(dt, frame) {
       }
     }
   }
+  if (mode === 'wipe' && !under && W.inside(eyeW.x, eyeW.y, eyeW.z)) under = 1; // just surfaced, but the eye still dips below: keep the sea bed, and keep the land hidden
   ocean.solve(R, eyeW); splash.step(dt); world.step(tm, W, eyeW.x, eyeW.z, !!under);
-  { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = edges.mesh.visible=spray.mesh.visible = !under; } // nothing beyond the foam can be seen, so do not draw it
+  { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = edges.mesh.visible=spray.mesh.visible = !under; splash.mesh.visible = !(under && mode === 'wipe'); } // nothing beyond the foam can be seen, so do not draw it
   // --- sound
   const w = W.list[hero], bz = clamp(eyeW.z, ...[w.zb - w.dir * w.H, w.zb - w.dir * 90].sort((a, b) => a - b)), bx = w.x + w.H * .8, pw = ss(.42, .75, W.phase(w, bz)) * w.fade; U.uUnder.value = under ? 1 : 0; snd.step({ h: eyeW.toArray(), f: fwdW.toArray(), b: [bx, 1, bz], power: pw, speed: st === 'ride' ? sp : Math.hypot(...S.v), barrel: S.barrel && mode === 'play', under: !!under, H: w.H, wet: st === 'ride' || st === 'prone' ? 1 : .15, spray: st === 'ride' ? (S.sprayPower || 0) : 0 }); const q = Math.hypot(bx - eyeW.x, bz - eyeW.z); if (w.lastP < .3 && pw > .3) snd.thunder(1.25); w.lastP = pw;
   // --- comfort, fade, panel
