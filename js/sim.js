@@ -25,6 +25,8 @@ function table(xi, p, hollow) { // bilinear in (label, phase), blended between h
   return row;
 }
 export const P0 = q => q > 0 ? .45 * Math.exp(-q / 3) : .45 + .55 * (1 - Math.exp(q / 3.667));
+// One end of the broken stretch against the other, and one peak against the next, without a crease where they meet.
+const smax = (a, b) => { const h = Math.max(1.2 - Math.abs(a - b), 0) / 1.2; return Math.max(a, b) + h * h * .3; };
 export class Waves {
   constructor(key, size, dirPref, wind = 'offshore') {
     this.wind = WINDS[wind]; this.chop = spectrum(wind, BREAKS[key].depth);
@@ -32,7 +34,7 @@ export class Waves {
     const b = this.b = BREAKS[key]; this.H = b.sizes[size]; this.t = 0;
     this.dir = dirPref === 'left' ? -1 : dirPref === 'right' ? 1 : b.dir; this.both = dirPref === 'natural' && b.both;
     this.tide = Date.now() / 44712e3 * 6.28318; /* 12.42 hours from high water to high water; it only changes how foamy the lips look */ this.c = Math.sqrt(G * 1.75 * this.H) * .98; this.zEnd = 150; this.xEnd = 190 * clamp(Math.sqrt(this.H / 9), 1, 1.2); /* where the reef shelf ends and the wave starts to die; faster giants run further in */ this.list = []; this.spacing = Math.max(140, this.H * 13.5);
-    const x0 = Math.min(-150, -this.c * 13.2);
+    this.reach = Math.max(b.peak.reach, 40 / this.H); /* the reef does not shrink with the swell, so a small wave bends less */ this.floor = b.depth + b.peak.draw * this.H; /* sea bed below mean sea level: with the water drawn off it, what is left over the reef is `depth` */ const x0 = Math.min(-150, -this.c * 13.2);
     for (let i = 0; i < NW; i++) this.list.push(this.make(x0 - i * this.spacing, i));
     this.n = NW;
   }
@@ -40,9 +42,12 @@ export class Waves {
     const b = this.b, H = this.H * (.92 + .16 * Math.random());
     // How much old foam this wave drags up into its lip. The first wave after a lull finds clean water, and a bigger one breaks out past what the others left.
     const seed = Math.random() * 40, nth = i % 3, coat = .10 + .24 * nth - 2.2 * (H / this.H - 1) - .16 * Math.sin(this.tide + this.t / 7116) + .22 * this.wind.rough + .3 * ((b.churn || 1) - 1) + .5 * (seed * 7.13 % 1 - .5);
-    return { coat, x, H, setPeak: H / this.H - 1, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .42, fade: 0, hollow: this.hollow, seed, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.4, locked: false, id: i, zEnd: this.zEnd, spit: 99, z0: 0, xe: this.calmX || this.xEnd };
+    // No two break alike: how wide the peak already is, how much the line bends, and now and then a whole section going at once.
+    const r = k => seed * k % 1, k = b.peak, dir = this.both && r(3.77) < b.both ? -this.dir : this.dir;
+    const pk = { gap0: k.gap * (.55 + .9 * r(5.31)) + (r(9.17) < .12 ? 4 : 0), bend: k.bend * H * (.75 + .5 * r(2.63)), twin: k.twin * (.85 + .4 * r(6.71)), wide: k.wide * (.4 + 1.2 * r(8.37)), n2: -99, zo: 0, zc: 0, z2: 0, side: dir };
+    return { ...pk, coat, x, H, setPeak: H / this.H - 1, dir, zb: 0, S: .42, fade: 0, hollow: this.hollow, seed, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, vo: b.vp * b.peak.other, zt: 1.4, locked: false, id: i, zEnd: this.zEnd, spit: 99, z0: 0, xe: this.calmX || this.xEnd };
   }
-  step(dt, sx, sz, ready, charging = false) {
+  step(dt, sx, sz, ready, charging = false, pick = 0) {
     this.t += dt; let minx = 0;
     for (const w of this.list) {
       w.x += this.c * dt; w.S = .42 + .58 * ss(-165, -24, w.x); w.fade = ss(-640, -390, w.x) * (1 - .97 * ss(w.xe, w.xe * 1.58, w.x)); w.spit += dt;
@@ -53,8 +58,17 @@ export class Waves {
         const ledgeZt = mix(1.08, -.26, ss(-26, -7, sx)) - (w.setPeak || 0) * 1.3;
         const targetZt = ready ? .85 : ledgeZt;
         w.zt += (targetZt - w.zt) * Math.min(1, dt * 2.8);
-        w.zb = sz - w.dir * (w.zt * w.H + w.vp * Math.max(0, ta)); w.z0 = w.zb + w.dir * w.H * .9; if (ta < .02) w.locked = true;
-      } else { w.zb += w.dir * w.vp * dt; w.z0 += w.dir * w.vp * dt * .85; } // the peak of a wedge runs along with the lip, so the wave keeps its size under you
+        // Where the reef breaks both ways you pick your way before it gets to you, and the peak slides over to your other side.
+        if (this.both && ready && Math.abs(pick) > .35 && ta > 1.7 && ta < 11) w.want = pick > 0 ? -1 : 1;
+        if (w.want) { w.side = clamp(w.side + w.want * dt * 1.7, -1, 1); w.dir = w.side < 0 ? -1 : 1; if (Math.abs(w.side) === 1) w.want = 0; }
+        // The peak stands up, starts to break in the middle, and is this wide by the time it arrives.
+        const run = w.vp * Math.max(0, ta), half = .5 * Math.max(-3 * w.H, w.gap0 * w.H - run * (1 + this.b.peak.other)), pc = sz - w.side * (w.zt * w.H + run + half);
+        w.zb = pc + w.dir * half; w.zo = pc - w.dir * half; w.zc = pc + w.side * half; w.z0 = w.zb + w.dir * w.H * .9; if (ta < .02) w.locked = true;
+        w.z2 = w.zc - w.side * w.twin * w.H;
+      } else {
+        // the middle of the crescent goes with the pocket, so the line curves away to both sides of you
+        w.zo -= w.dir * w.vo * dt; w.zc += w.dir * w.vp * dt; w.zb += w.dir * w.vp * dt; w.z0 += w.dir * w.vp * dt * .85; } // the peak of a wedge runs along with the lip, so the wave keeps its size under you
+      if (w.twin) w.n2 = mix(-3, w.wide, ss(-70, 50, w.x));
       minx = Math.min(minx, w.x);
     }
     for (const w of this.list) if (w.x > this.xEnd * 1.58) { this.n++; const lull = this.n % 3 === 0 ? this.spacing * .8 : 0; Object.assign(w, this.make(Math.min(minx - this.spacing, -560) - lull, this.n)); minx = w.x; }
@@ -63,33 +77,41 @@ export class Waves {
   coat(w) { return clamp(w.coat + .38 * ss(10, 130, w.x), 0, 1); }
   // Someone is sitting inside. Waves still behind them run out of size before they get there.
   shelter(x, ridden) { this.calmX = x * .56; for (const w of this.list) if (w !== ridden) w.xe = Math.min(w.xe, this.calmX); }
-  nearest(x) { let b = this.list[0], d = 1e9; for (const w of this.list) { const q = Math.abs(x - w.x); if (q < d) { d = q; b = w; } } return b; }
-  wob(w, z) { return 1.1 * Math.sin(z * .045 + w.seed) + .5 * Math.sin(z * .11 + w.seed * 2); }
+  nearest(x, z) { let b = this.list[0], d = 1e9; for (const w of this.list) { const q = Math.abs(x - w.x - (z === undefined ? 0 : this.bend(w, z))); if (q < d) { d = q; b = w; } } return b; }
+  // The crescent: how far ahead of its middle the crest has run at z.
+  bend(w, z) { const u = (z - w.zc) / (this.reach * w.H); return w.bend * u * u / (1 + u * u); }
+  // Wave heights ahead of the lip. Negative is broken water, which lies between the two ends running away from the peak, and on the next peak along.
+  zet(w, z) { const H = w.H, d = w.dir; return -smax(-smax((z - w.zb) * d / H, (w.zo - z) * d / H), w.n2 - Math.abs(z - w.z2) / H); }
+  // The water drawn off the reef, as a share of the wave's size: the trough and the face drop below the sea in front and behind.
+  lev(w, xi, p) { return -this.b.peak.draw * ss(.5, 1, w.S) * ss(-2.6, -.7, xi) * ss(4.6, 1.6, xi) * ss(.1, .45, p) * (1 - .7 * ss(.75, 1, p)); }
+  wob(w, z) { return this.bend(w, z) + 1.1 * Math.sin(z * .045 + w.seed) + .5 * Math.sin(z * .11 + w.seed * 2); }
   // Short oblique groups crossing the crest advance and retard the peel locally.
   lag(w,z) {
     const x=z/w.H, t=this.t*Math.sqrt(G/w.H), a=w.seed;
     return this.wind.lift*.92 + (.55+.49*this.wind.rough)*
       (.047*Math.sin(x*3.1+a-t*1.76)+.018*Math.sin(x*8.3-a*2+t*2.88)+.007*Math.sin(x*19+a*3-t*4.36));
   }
-  phase(w, z) { return P0((z - w.zb) * w.dir / w.H + this.lag(w,z)) * w.S * (1 - .62 * ss(-15, 40, z * w.dir - w.zEnd)); }
-  hs(w, z) { return w.fade * (1 - .5 * ss(-15, 60, z * w.dir - w.zEnd)) * (1 + .05 * Math.sin(z * .05 + w.seed)) * (1 - (this.b.wedge || 0) * (1 - Math.exp(-(((z - w.z0) / (w.H * 2.4)) ** 2)))); }
+  phase(w, z) { return P0(this.zet(w, z) + this.lag(w,z)) * w.S * (1 - .62 * ss(-15, 40, z * w.dir - w.zEnd)); }
+  hs(w, z) { return w.fade * (1 - this.b.peak.fall * ss(1.5, 8, Math.min((w.zo - z) * w.dir / w.H, Math.abs(z - w.z2) / w.H - w.n2))) * (1 - .5 * ss(-15, 60, z * w.dir - w.zEnd)) * (1 + .05 * Math.sin(z * .05 + w.seed)) * (1 - (this.b.wedge || 0) * (1 - Math.exp(-(((z - w.z0) / (w.H * 2.4)) ** 2)))); }
   // surface point for a water label (X,z)
-  at(X, z, w = this.nearest(X)) {
+  at(X, z, w = this.nearest(X, z)) {
     const H = w.H, e = .25, wob = this.wob(w, z), xi = (X - w.x - wob) / H;
     let P = [X, 0, z], TX = [1, 0, 0], TZ = [0, 0, 1], p = 0, inside = Math.abs(xi) < XM, foam = 0, ao = 1, hs = 0, thick = 2;
     if (inside) {
       p = this.phase(w, z); hs = this.hs(w, z); const pz = (this.phase(w, z + e) - this.phase(w, z - e)) / (2 * e), hz = (this.hs(w, z + e) - this.hs(w, z - e)) / (2 * e), xz = -(this.wob(w, z + e) - this.wob(w, z - e)) / (2 * e) / H;
       const r = table(xi, p, w.hollow); P[0] += H * hs * r[0]; P[1] += H * hs * r[1]; TX = [1 + hs * r[4], hs * r[5], 0];
-      TZ[0] = H * (hz * r[0] + hs * (r[6] * pz + r[4] * xz)); TZ[1] = H * (hz * r[1] + hs * (r[7] * pz + r[5] * xz)); ao = r[8]; foam = r[9]; thick = r[3];
+      TZ[0] = H * (hz * r[0] + hs * (r[6] * pz + r[4] * xz)); TZ[1] = H * (hz * r[1] + hs * (r[7] * pz + r[5] * xz)); 
+      const l = this.lev(w, xi, p), lx = (this.lev(w, xi + .02, p) - this.lev(w, xi - .02, p)) / .04, lp = (this.lev(w, xi, p + .01) - this.lev(w, xi, p - .01)) / .02;
+      P[1] += H * hs * l; TX[1] += hs * lx; TZ[1] += H * (hz * l + hs * (lp * pz + lx * xz)); ao = r[8]; foam = r[9]; thick = r[3];
     }
     for (const [a, kx, kz, om] of this.chop) { const f = kx * X + kz * z - om * this.t; P[1] += a * Math.sin(f); const d = a * Math.cos(f); TX[1] += d * kx; TZ[1] += d * kz; }
     return { P, TX, TZ, N: nrm(cross(TZ, TX)), p, xi, w, foam, ao, thick, hs };
   }
   // is a world point under water / inside the lip? (even-odd test against the cross-section at that z)
   inside(x, y, z) {
-    const w = this.nearest(x), R = 1.75 * w.H; if (Math.abs(x - w.x) > 5.5 * w.H) return y < this.at(x, z, w).P[1];
+    const w = this.nearest(x, z), R = 1.75 * w.H, wx = w.x + this.wob(w, z); if (Math.abs(x - wx) > 5.5 * w.H) return y < this.at(x, z, w).P[1];
     let c = false, a = null; const n = 54;
-    for (let i = 0; i <= n; i++) { const u = i / n * 2 - 1, X = w.x + this.wob(w, z) + (u * .35 + u * u * u * .65) * R * (Math.abs(x - w.x) > 1.3 * w.H ? 3.2 : 1); const q = this.at(X, z, w).P; if (a && (a[0] > x) !== (q[0] > x)) { const yy = a[1] + (q[1] - a[1]) * (x - a[0]) / (q[0] - a[0]); if (yy > y) c = !c; } a = q; }
+    for (let i = 0; i <= n; i++) { const u = i / n * 2 - 1, X = wx + (u * .35 + u * u * u * .65) * R * (Math.abs(x - wx) > 1.3 * w.H ? 3.2 : 1); const q = this.at(X, z, w).P; if (a && (a[0] > x) !== (q[0] > x)) { const yy = a[1] + (q[1] - a[1]) * (x - a[0]) / (q[0] - a[0]); if (yy > y) c = !c; } a = q; }
     return c;
   }
 }
@@ -108,9 +130,9 @@ export class Surfer {
     this.effort = (this.effort || 0) + (inp.paddle - (this.effort || 0)) * Math.min(1, dt * 2.2);
     const liningUp = this.state === 'prone' && this.effort > .12 && this.h[0] > .45;
     const chargingOut = this.state === 'prone' && (this.effort > .12 || this.duckT > 0) && this.h[0] < -.25;
-    W.step(dt, this.pos[0], this.z, liningUp, chargingOut);
+    W.step(dt, this.pos[0], this.z, liningUp, chargingOut, inp.pick ?? inp.turn ?? 0);
     if (st === 'wipe') return ev;
-    const old = this.s, w = W.nearest(this.X); let s = W.at(this.X, this.z, w);
+    const old = this.s, w = W.nearest(this.X, this.z); if (st !== 'ride' && w.dir !== this.way && this.wayOf === w.id) ev.push('way:' + w.dir); this.way = w.dir; this.wayOf = w.id; let s = W.at(this.X, this.z, w);
     // move with velocity, then solve for the water label underneath
     let tgt = [0, 1, 2].map(i => this.pos[i] + this.v[i] * dt);
     for (let k = 0; k < 3; k++) { const d = [tgt[0] - s.P[0], tgt[1] - s.P[1], tgt[2] - s.P[2]], a = dot(s.TX, s.TX), b = dot(s.TX, s.TZ), c = dot(s.TZ, s.TZ), e = dot(d, s.TX), f = dot(d, s.TZ), D = a * c - b * b || 1; this.X += clamp((e * c - f * b) / D, -.4, .4); this.z += clamp((f * a - e * b) / D, -.4, .4); s = W.at(this.X, this.z, w); }
@@ -291,7 +313,7 @@ export class Surfer {
       if (climb > 0) { // let the wave run on ahead underneath while still sliding along toward the shoulder
         kl *= 1 - .8 * climb; const go = c - (2.5 + .62 * Math.sqrt(G * H)), k = climb * Math.min(1, dt * 5);
         this.v[0] += (go - this.v[0]) * k; this.v[2] += (dir * Math.max(vz, W.b.vp * 1.1) - this.v[2]) * k;
-      } else this.v[0] += clamp((c - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.3, -11, 11) * this.assist * (1 - .45 * W1) * dt * (s.p > .3 ? 1 : .4);
+      } else this.v[0] += clamp((c + clamp((W.bend(w, this.z + 1) - W.bend(w, this.z - 1)) * .5, -.5, .5) * this.v[2] - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.3, -11, 11) * this.assist * (1 - .45 * W1) * dt * (s.p > .3 ? 1 : .4);
       // --- barrel, surf maneuvers, balance, danger
       const wasB = this.barrel; this.barrel = s.p > .53 && s.p < .8 && w.hollow > .55 && s.xi > .1 && s.xi < 1.05 && s.hs > .6;
       // Air gets squeezed out as the opening narrows, before the surfer clears it.
@@ -339,7 +361,7 @@ export class Surfer {
   yawErr(h) { return Math.atan2(-h[2], h[0]); }
   lastP(o, s, i) { return s.P[i]; }
   surfVel(w, s) { // velocity of the surface pattern at a fixed label, by finite difference in time
-    const W = this.W, d = .004, sv = [w.x, w.zb, W.t]; w.x += W.c * d; if (w.locked) w.zb += w.dir * w.vp * d; W.t += d; const S = w.S; w.S = .42 + .58 * ss(-165, -24, w.x); const b = W.at(this.X, this.z, w).P; w.S = S; [w.x, w.zb, W.t] = sv; const a = s.P; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d];
+    const W = this.W, d = .004, sv = [w.x, w.zb, W.t, w.zc]; w.x += W.c * d; if (w.locked) { w.zb += w.dir * w.vp * d; w.zc += w.dir * w.vp * d; } W.t += d; const S = w.S; w.S = .42 + .58 * ss(-165, -24, w.x); const b = W.at(this.X, this.z, w).P; w.S = S; [w.x, w.zb, W.t, w.zc] = sv; const a = s.P; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d];
   }
 }
 export { clamp, ss, mix, dot, cross, nrm, len, rot };

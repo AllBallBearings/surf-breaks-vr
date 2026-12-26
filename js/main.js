@@ -41,14 +41,15 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
 const R = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: args.has('test') });
 R.toneMapping = THREE.CustomToneMapping; R.setPixelRatio(Math.min(devicePixelRatio, args.has('test') ? 1 : 1.75)); R.xr.enabled = true; R.xr.setReferenceSpaceType('local-floor'); R.info.autoReset = true;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(78, 1, .06, 6500), rig = new THREE.Group(); rig.add(cam); scene.add(rig);
-const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: { value: null }, tN: { value: null }, tWW: { value: null }, tLace: { value: null }, uBI: { value: new THREE.Matrix4() }, uBD: { value: new THREE.Vector4(.99, .245, 0, 0) }, tReef: { value: null }, tCau: { value: null }, tSky: T, tSplash: { value: null }, tShred: { value: null }, tSim: { value: null }, tTrk: { value: null }, tBoil: { value: null }, tFo: { value: null }, tDi: { value: null }, uFo: { value: new THREE.Vector4(0, 0, 1, 0) }, uW3: { value: [] }, uCoat: { value: [0, 0, 0] }, uT: { value: 0 }, uUnder: { value: 0 }, uMurk: { value: 0 }, uW0: { value: [] }, uW1: { value: [] }, uW2: { value: [] }, uReef: { value: new THREE.Vector4() }, uTint: { value: V3(1, 1, 1) }, uSilt: { value: new THREE.Vector4() }, uSiltIn: { value: new THREE.Vector2() }, uFroth: { value: 0 }, uSunDir: { value: V3() }, uSunCol: { value: V3() }, uHor: { value: V3() }, uZen: { value: V3() } };
+const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: { value: null }, tN: { value: null }, tWW: { value: null }, tLace: { value: null }, uBI: { value: new THREE.Matrix4() }, uBD: { value: new THREE.Vector4(.99, .245, 0, 0) }, tReef: { value: null }, tCau: { value: null }, tSky: T, tSplash: { value: null }, tShred: { value: null }, tSim: { value: null }, tTrk: { value: null }, tBoil: { value: null }, tFo: { value: null }, tDi: { value: null }, uFo: { value: new THREE.Vector4(0, 0, 1, 0) }, uW3: { value: [] }, uCoat: { value: [] }, uW4: { value: [] }, uPk: { value: new THREE.Vector4(6, 0, 0, 0) }, uT: { value: 0 }, uUnder: { value: 0 }, uMurk: { value: 0 }, uW0: { value: [] }, uW1: { value: [] }, uW2: { value: [] }, uReef: { value: new THREE.Vector4() }, uTint: { value: V3(1, 1, 1) }, uSilt: { value: new THREE.Vector4() }, uSiltIn: { value: new THREE.Vector2() }, uFroth: { value: 0 }, uSunDir: { value: V3() }, uSunCol: { value: V3() }, uHor: { value: V3() }, uZen: { value: V3() } };
 Object.assign(U,{
   uChop:{value:Array.from({length:BANDS},()=>new THREE.Vector4())},
   uWind:{value:new THREE.Vector4()},uWeather:{value:new THREE.Vector4()},uLand:{value:V3()},
   tGrove:{value:null},tRipple:{value:null},tMountain:{value:null},uPeak:{value:0},uShelter:{value:1},uRailSide:{value:0},
   uPaddle:{value:new THREE.Vector4()}
 });
-for (let i = 0; i < NW; i++) for (const k of ['uW0', 'uW1', 'uW2', 'uW3']) U[k].value.push(new THREE.Vector4());
+for (let i = 0; i < NW; i++) U.uCoat.value.push(new THREE.Vector2());
+for (let i = 0; i < NW; i++) for (const k of ['uW0', 'uW1', 'uW2', 'uW3', 'uW4']) U[k].value.push(new THREE.Vector4());
 const sun = new THREE.DirectionalLight('#fff', 3); scene.add(sun, sun.target); sun.castShadow = true; sun.shadow.mapSize.set(LITE ? 512 : 1024, LITE ? 512 : 1024); Object.assign(sun.shadow.camera, { left: -1.35, right: 1.35, top: 1.35, bottom: -1.35, near: .5, far: 9 }); sun.shadow.normalBias = .014; sun.shadow.bias = -.0006; sun.shadow.radius = 2.5; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
 const sunlight=new Sunlight(U,scene,sun,R);
 const ocean = new Ocean(U), world = new World(U), rider = new Rider(U), edges = new LipSpray(U), spray = new WaveSpray(U), burstSim = new SimSpray(U), foam = new Foam(U), wipe = new Wipeout(U), splash = new Splash(U), snd = new Sound(), panel = new Panel();
@@ -116,7 +117,7 @@ function lineup() { W = new Waves(cfg.spot, cfg.size, cfg.dir, cfg.wind);
   U.uFroth.value=clamp((W.H-4)/13*b.churn,0,1);
   W.chop.forEach((v,i)=>U.uChop.value[i].set(...v));
   U.uWind.value.set(...W.wind.air,W.wind.rough,W.wind.lift);
-   S = new Surfer(W, auto ? 0 : cfg.assist); const d = W.dir; S.h = [Math.cos(2.35), 0, -Math.sin(2.35) * d]; yaw = rigYaw(S.h); look.y = 0; look.p = -.06; foam.reset(); world.setBreak(W.b, d, cfg.crowd); wipe.stop(); U.uMurk.value = 0; U.uReef.value.set(W.b.depth, W.b.lagoon, W.zEnd, d); mode = 'play'; flow = { t:0,told:{},easy: !auto&&cfg.start==='drop' };
+   S = new Surfer(W, auto ? 0 : cfg.assist); const d = W.dir; S.h = [Math.cos(2.35), 0, -Math.sin(2.35) * d]; yaw = rigYaw(S.h); look.y = 0; look.p = -.06; foam.reset(); world.setBreak(W.b, d, cfg.crowd); wipe.stop(); U.uMurk.value = 0; U.uPk.value.set(W.reach, b.peak.fall, b.peak.draw, b.vp * b.peak.other); U.uReef.value.set(W.floor, W.b.lagoon, W.zEnd, d); mode = 'play'; flow = { t:0,told:{},easy: !auto&&cfg.start==='drop' };
   if(flow.easy){
     W.list.forEach((w,i)=>w.x=-W.c*3.8-i*W.spacing);
     S.h=[1,0,0];yaw=rigYaw(S.h);
@@ -160,8 +161,9 @@ function onEvent(e) {
   if (k === 'caught' && !auto && !flow.easy) { say('Stand up!', vr ? 'Push up and jump to your feet, or press A' : K('Space', 'Tap Stand'), 1.6); buzz(.8, 120); }
   if (k === 'ride') { flow.easy=false;input.trim=0;input.sit=false;input.duck=false;
     if(touch){$('#buttons [data-key=KeyW]').textContent='Drive';$('#buttons [data-key=KeyC]').textContent='Stall';$('#buttons [data-key=Space]').textContent='Kick out';}
-    world.setBreak(W.b,S.wave.dir,cfg.crowd);
+    world.setBreak(W.b,S.wave.dir,cfg.crowd);U.uReef.value.w=S.wave.dir;
      keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.hit(.8, 900, .5); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (!auto && S.state==='ride'&&!panel.menuOn) say('Find your line', isXR()?'Stick to carve · Trigger to tuck · Grip to stall · A kicks out':K('A / D carve & throw tail · W drives · S pumps · C stalls · Space kicks out','Slide to carve · Hold Tuck to pump · Stand kicks out'),2.6); }, 1100); } }
+  if (k === 'way') { const d = +a; world.setBreak(W.b, d, cfg.crowd); U.uReef.value.w = d; if (!auto) say(W.b.ways?.[d < 0 ? 0 : 1] || (d < 0 ? 'Going left' : 'Going right'), d < 0 ? 'Taking the left off the peak' : 'Taking the right off the peak', 2); }
   if (k === 'kick' && !auto) { buzz(.4, 120); say('Kicking out', S.barrel ? 'As soon as you see daylight' : 'Up and over the shoulder', 1.8); }
   if (k === 'move') { snd.carve(.85); buzz(.45, 95); if (!auto) say(a, a2 || '', 1.8); }
   if (k === 'barrel' && !auto) buzz(.5, 300);
@@ -310,7 +312,7 @@ const m4 = new THREE.Matrix4(), bq = Q(), eyeW = V3(), fwdW = V3(), tmp = V3(); 
 function showBreak(dt) {
   const w=W.list[0],d=W.dir,H=W.H;
   W.t+=dt;
-  Object.assign(w,{x:0,zb:0,dir:d,fade:1,S:1,spit:99,z0:d*W.H*.9});
+  Object.assign(w,{x:0,zb:0,dir:d,fade:1,S:1,spit:99,z0:d*W.H*.9,zo:-d*W.H*(W.b.peak.gap+3.5),zc:0,bend:W.b.peak.bend*W.H,z2:-d*W.H*(W.b.peak.gap+3.5+W.b.peak.twin),n2:W.b.peak.twin?W.b.peak.wide:-99});
   // Fix the preview peak across lighting and wind changes so the settings can be compared.
   w.seed=1.32;w.H=W.H;
   const x=W.wob(w,0);
@@ -335,7 +337,7 @@ function frameStep(dt, frame) {
   boardRoot.visible=bodyRoot.visible=splash.mesh.visible=true;
   if (auto) autopilot(); else if (xr && frame) readXR(frame, dt); else if (!xr) screenInput.read(dt,input,S); if (!auto) { input.popup = wantPop > 0 && S.state === 'prone'; input.kick = wantPop > 0 && S.state === 'ride'; wantPop -= dt; } const paused = panel.menuOn && xr; if (paused) {input.paddle=0;wantPop=0;panel.step(dt,headL,headQ,true);return;}
   if(flow.easy&&mode==='play'){
-    input.paddle=.85;input.turn=0;input.sit=false;input.duck=false;input.popup=S.state==='prone'&&S.caught;
+    input.paddle=.85;input.pick=input.turn;input.turn=0;input.sit=false;input.duck=false;input.popup=S.state==='prone'&&S.caught;
   }
   // --- simulate
   if (S.state === 'ride') { hitT -= dt; if (hitT <= 0) { hitT = .04; input.hit = S.ride.t > 1 && W.inside(eyeW.x, eyeW.y, eyeW.z); } } else input.hit = false;
@@ -519,12 +521,12 @@ function frameStep(dt, frame) {
   ocean.solve(R, eyeW); splash.step(dt); world.step(tm, W, eyeW.x, eyeW.z, !!under);
   { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = edges.mesh.visible=spray.mesh.visible = !under; splash.mesh.visible = !(under && mode === 'wipe'); } // nothing beyond the foam can be seen, so do not draw it
   // --- sound
-  const w = W.list[hero], bz = clamp(eyeW.z, ...[w.zb - w.dir * w.H, w.zb - w.dir * 90].sort((a, b) => a - b)), bx = w.x + w.H * .8, pw = ss(.42, .75, W.phase(w, bz)) * w.fade; U.uUnder.value = under ? 1 : 0; snd.step({ h: eyeW.toArray(), f: fwdW.toArray(), b: [bx, 1, bz], power: pw, speed: st === 'ride' ? sp : Math.hypot(...S.v), barrel: S.barrel && mode === 'play', under: !!under, H: w.H, wet: st === 'ride' || st === 'prone' ? 1 : .15, spray: st === 'ride' ? (S.sprayPower || 0) : 0 }); const q = Math.hypot(bx - eyeW.x, bz - eyeW.z); if (w.lastP < .3 && pw > .3) snd.thunder(1.25); w.lastP = pw;
+  const w = W.list[hero], bz = clamp(eyeW.z, ...[w.zb - w.dir * w.H, w.zb - w.dir * 90].sort((a, b) => a - b)), bx = w.x + W.bend(w, bz) + w.H * .8, pw = ss(.42, .75, W.phase(w, bz)) * w.fade; U.uUnder.value = under ? 1 : 0; snd.step({ h: eyeW.toArray(), f: fwdW.toArray(), b: [bx, 1, bz], power: pw, speed: st === 'ride' ? sp : Math.hypot(...S.v), barrel: S.barrel && mode === 'play', under: !!under, H: w.H, wet: st === 'ride' || st === 'prone' ? 1 : .15, spray: st === 'ride' ? (S.sprayPower || 0) : 0 }); const q = Math.hypot(bx - eyeW.x, bz - eyeW.z); if (w.lastP < .3 && pw > .3) snd.thunder(1.25); w.lastP = pw;
   // --- comfort, fade, panel
   vig += ((cfg.comfort && xr && mode === 'wipe' ? .85 * wipe.power : cfg.comfort && xr && st === 'ride' ? clamp(Math.abs(yaw - (vig.y || yaw)) * 0 + (R.lastYaw !== undefined ? Math.abs(yaw - R.lastYaw) / dt * .9 : 0) + Math.max(0, -S.v[1] - 3) * .12, 0, .85) : 0) - vig) * Math.min(1, dt * 5); R.lastYaw = yaw; veilU.f.value = fade.v; veilU.v.value = vig; panel.step(dt, headL, headQ, xr);
 }
 function push() { // hand the wave field to the GPU
-  U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uCoat.value[i] = W.coat(w); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / w.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, w.z0, W.b.wedge || 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); edges.mat.uniforms.uHero.value = spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
+  U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uCoat.value[i].set(W.coat(w), w.n2); U.uW4.value[i].set(w.zo, w.zc, w.bend, w.z2); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / w.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, w.z0, W.b.wedge || 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); edges.mat.uniforms.uHero.value = spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
 }
 function coach() {
   const w = W.list.filter(w => w.x < S.pos[0] + w.H).sort((a, b) => b.x - a.x)[0];

@@ -38,11 +38,15 @@ vec3 submerge(vec3 c,float D,vec3 d){return mix(mix(abyssClear(),c,exp(-D*(.13+.
 `;
 export const WAVE = `
 uniform vec4 uWind,uChop[${BANDS}];
-uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}],uW3[${NW}]; uniform float uT,uCoat[${NW}];
-// uW0 = x, zb, H, dir   uW1 = S, hollow, zEnd, seed   uW2 = fade, vp, c, spit
+uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}],uW3[${NW}]; uniform float uT; uniform vec2 uCoat[${NW}]; uniform vec4 uW4[${NW}],uPk;
+// uW0 = x, zb, H, dir   uW1 = S, hollow, zEnd, seed   uW2 = fade, vp, c, spit   uW4 = far end of the break, middle of the bend, bend in metres, next peak   uCoat = old foam, width of the next peak   uPk = reach, fall, draw, speed of the far end
 struct Srf{vec3 P,N,TX;float p,foam,ao,th,xi,tex,hs,bend,strain;int w;};
 float P0(float q){return q>0.?.45*exp(-q/3.):.45+.55*(1.-exp(q/3.667));}
-float wobv(int i,float z){return 1.1*sin(z*.045+uW1[i].w)+.5*sin(z*.11+uW1[i].w*2.);}
+float smx(float a,float b){float h=max(1.2-abs(a-b),0.)/1.2;return max(a,b)+h*h*.3;}
+float bendv(int i,float z){float u=(z-uW4[i].y)/(uPk.x*uW0[i].z);u*=u;return uW4[i].z*u/(1.+u);}
+float zet(int i,float z){float H=uW0[i].z,d=uW0[i].w;return -smx(-smx((z-uW0[i].y)*d/H,(uW4[i].x-z)*d/H),uCoat[i].y-abs(z-uW4[i].w)/H);}
+float lev(int i,float xi,float p){return -uPk.z*ss(.5,1.,uW1[i].x)*ss(-2.6,-.7,xi)*ss(4.6,1.6,xi)*ss(.1,.45,p)*(1.-.7*ss(.75,1.,p));}
+float wobv(int i,float z){return bendv(i,z)+1.1*sin(z*.045+uW1[i].w)+.5*sin(z*.11+uW1[i].w*2.);}
 float lag(int i,float z,float time){
   float H=uW0[i].z,x=z/H,t=time*sqrt(9.81/H),a=uW1[i].w;
   return uWind.w*.92+(.55+.49*uWind.z)*(.047*sin(x*3.1+a-t*1.76)+.018*sin(x*8.3-a*2.+t*2.88)+.007*sin(x*19.+a*3.-t*4.36));
@@ -55,13 +59,13 @@ float ligament(float z,float t,float H){
   return (.027*sin(a*23.+s*2.)+.015*sin(a*46.-s*4.3)+.009*sin(a*76.+s*3.1))*(.54+.56*uWind.z)*(.62+.85*sin(a*5.3+s*.7)*sin(a*2.9-s*.4+1.));
 }
 // Old foam dragged up into the lip: how much differs from wave to wave (Waves.coat), and in patches along each one. 0 = clean glass, 1 = coated.
-float coat(int i,float z){float a=z/uW0[i].z,s=uW1[i].w;return sat(uCoat[i]+.30*sin(a*1.7+s*3.)*sin(a*.63-s)+.13*sin(a*4.9+s*5.));}
+float coat(int i,float z){float a=z/uW0[i].z,s=uW1[i].w;return sat(uCoat[i].x+.30*sin(a*1.7+s*3.)*sin(a*.63-s)+.13*sin(a*4.9+s*5.));}
 // What is left of the foam on the sheet while it is still in the air. Once it lands (p past .7) it is white whatever it carried.
 float lipFoam(int i,float z,float p,float xi){return mix(1.,mix(.10,1.,coat(i,z)),ss(-1.3,-.6,xi)*ss(.14,.02,xi)*ss(.74,.60,p));}
-float phs(int i,float z){return P0((z-uW0[i].y)*uW0[i].w/uW0[i].z+lag(i,z,uT))*uW1[i].x*(1.-.62*ss(-15.,40.,z*uW0[i].w-uW1[i].z));}
-float hsv(int i,float z){return uW2[i].x*(1.-.5*ss(-15.,60.,z*uW0[i].w-uW1[i].z))*(1.+.05*sin(z*.05+uW1[i].w))*(1.-uW3[i].w*(1.-exp(-pow((z-uW3[i].z)/(uW0[i].z*2.4),2.))));}
+float phs(int i,float z){return P0(zet(i,z)+lag(i,z,uT))*uW1[i].x*(1.-.62*ss(-15.,40.,z*uW0[i].w-uW1[i].z));}
+float hsv(int i,float z){return uW2[i].x*(1.-uPk.y*ss(1.5,8.,min((uW4[i].x-z)*uW0[i].w,abs(z-uW4[i].w)-uCoat[i].y*uW0[i].z)/uW0[i].z))*(1.-.5*ss(-15.,60.,z*uW0[i].w-uW1[i].z))*(1.+.05*sin(z*.05+uW1[i].w))*(1.-uW3[i].w*(1.-exp(-pow((z-uW3[i].z)/(uW0[i].z*2.4),2.))));}
 vec2 tuv(float xi,float p,float fam){float s=(asinh(xi/${f(XM)}*${f(Math.sinh(WB))})/${f(WB)}+1.)*.5;return vec2((s*${f(NC - 1)}+.5)/${f(NC)},(clamp(p,0.,1.)*${f(NP - 1)}+.5+fam*${f(NP)})/${f(NP * 2)});}
-int nearW(float X){int b=0;float d=1e9;for(int i=0;i<${NW};i++){float q=abs(X-uW0[i].x);if(q<d){d=q;b=i;}}return b;}
+int nearW(float X,float z){int b=0;float d=1e9;for(int i=0;i<${NW};i++){float q=abs(X-uW0[i].x-bendv(i,z));if(q<d){d=q;b=i;}}return b;}
 Srf surf(float X,float z,int i){
   Srf s;s.P=vec3(X,0.,z);s.TX=vec3(1.,0.,0.);vec3 TZ=vec3(0.,0.,1.);s.bend=s.strain=0.;s.p=0.;s.foam=0.;s.ao=1.;s.th=2.;s.tex=X;s.hs=0.;s.w=i;
   float H=uW0[i].z,wb=wobv(i,z),xi=(X-uW0[i].x-wb)/H;s.xi=xi;
@@ -71,6 +75,7 @@ Srf surf(float X,float z,int i){
     vec4 A=mix(textureLod(tA,u1,0.),textureLod(tA,u0,0.),ho),B=mix(textureLod(tB,u1,0.),textureLod(tB,u0,0.),ho),C=mix(textureLod(tC,u1,0.),textureLod(tC,u0,0.),ho);
     s.P+=vec3(H*h*A.x,H*h*A.y,0.);s.TX=vec3(1.+h*B.x,h*B.y,0.);
     TZ.x=H*(hz*A.x+h*(B.z*pz+B.x*xz));TZ.y=H*(hz*A.y+h*(B.w*pz+B.y*xz));
+    float l=lev(i,xi,p),lx=(lev(i,xi+.02,p)-lev(i,xi-.02,p))*25.,lp=(lev(i,xi,p+.01)-lev(i,xi,p-.01))*50.;s.P.y+=H*h*l;s.TX.y+=h*lx;TZ.y+=H*(hz*l+h*(lp*pz+lx*xz));
     s.bend=C.z;s.strain=C.w;s.p=p;s.foam=C.y*ss(.0,.3,h)*lipFoam(i,z,p,xi);s.ao=C.x;s.th=A.w*H*h+(1.-h)*4.;s.tex=X+H*h*A.z/max(ss(-5.5,-1.2,xi),.5);s.hs=h;}
   for(int j=0;j<${BANDS};j++){
     vec4 b=uChop[j];float q=dot(b.yz,vec2(X,z))-b.w*uT;
@@ -87,7 +92,7 @@ float silt(vec2 q){float n=sin(q.y*.021+2.*sin(q.x*.017))*sin(q.y*.0083+q.x*.012
 export const WAKE = `
 uniform float uFroth;
 float wash(vec2 q){float n=sin(q.y*.047+1.3*sin(q.x*.031))*sin(q.x*.052+q.y*.019+uT*.05)+.5*sin(q.y*.13+q.x*.09);return (.16+.62*uFroth)*ss(150.,310.,q.x+24.*n)*ss(-.9,.7,n+uFroth*.8);}
-float wake(float X,float z){float tr=0.;for(int k=0;k<${NW};k++){float b=uW0[k].x-X-uW0[k].z*(.5+.3*sin(z*.37+uT*.3)*sin(z*.13));float q=phs(k,z);tr=max(tr,ss(.62,.85,q)*uW2[k].x*ss(-.45,.35,b/uW0[k].z)*exp(-max(0.,b)/(uW0[k].z*(8.+12.*uFroth)))*mix(1.,.80,ss(.3,2.5,b/uW0[k].z)));}
+float wake(float X,float z){float tr=0.;for(int k=0;k<${NW};k++){float b=uW0[k].x+bendv(k,z)-X-uW0[k].z*(.5+.3*sin(z*.37+uT*.3)*sin(z*.13));float q=phs(k,z);tr=max(tr,ss(.62,.85,q)*uW2[k].x*ss(-.45,.35,b/uW0[k].z)*exp(-max(0.,b)/(uW0[k].z*(8.+12.*uFroth)))*mix(1.,.80,ss(.3,2.5,b/uW0[k].z)));}
   float n=sin(z*.061+1.7*sin(X*.043))*sin(X*.071+z*.023);return max(tr*(.93+.16*n)*ss(-85.,-15.,X),wash(vec2(X,z)));} // solid just behind the wave, then opening into lace; nothing out past the reef where no wave has broken
 
 `;
@@ -102,7 +107,7 @@ float bathy(vec2 q){float n=sin(q.x*.05+1.3)*sin(q.y*.043)+.5*sin(q.x*.13+q.y*.0
 export const SIM = { x0: .3, x1: 2.9, w: 1.5, hMax: 1.6, A: 64, N: 124, dt: .0625, t0: .45, hit: .47, lead: .9 };
 export const SPLASH = `
 uniform highp sampler3D tSim; // uW3 = sim time per wave height travelled, loop clock, peak of the wedge, how far the wall drops away from it
-float simAge(int i,float z){return ${f(.47)}-(${f(.9)}+(z-uW0[i].y)*uW0[i].w/uW0[i].z+lag(i,z,uT))*uW3[i].x;}
+float simAge(int i,float z){return ${f(.47)}-(${f(.9)}+zet(i,z)+lag(i,z,uT))*uW3[i].x;}
 float loopL(int i){return 64.+fract(uW3[i].y/3.75)*60.;}
 float simV(float x,float zs,float l){return textureLod(tSim,vec3((x-.3)/2.6,zs,(l+.5)/125.),0.).r*1.6;}
 // One bake is 1.5 wave heights wide. Two copies at unrelated widths, one of them mirrored, trade places along the crest so it never visibly repeats.

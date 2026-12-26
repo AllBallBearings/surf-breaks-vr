@@ -24,8 +24,9 @@ void main(){
   int w=uHero; vec4 W=uW0[w]; float H=W.z,dir=W.w,c=uW2[w].z,vp=uW2[w].y,hol=uW1[w].y; vec4 s0=h4(id*917.13+1.); int ty=id<.30?0:id<.42?3:id<.54?4:5;
   float T=sqrt(H/9.81),life=ty==0?2.1:ty==3?1.15:ty==5?T*(1.05+.9*s0.y):1.5; float ph=uT/life+s0.x,cy=floor(ph),k=ph-cy,age=k*life; vec4 r=h4(id*413.7+cy*13.1),g=h4(id*735.3+cy*7.7+4.);
   float zeta=ty==0?mix(1.32,-2.3,r.x):ty==3?mix(-.45,-2.6,r.x):ty==5?mix(-.92,-4.2,r.x*r.x*.55+r.x*.45):0.;
-  float zb=W.y-dir*vp*age,z=zb+dir*zeta*H,xb=W.x-c*age+wobv(w,z); float S=uW1[w].x,p=P0(zeta+lag(w,z,uT-age))*S*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z)),hs=hsv(w,z)*ss(.0,.2,uW2[w].x);
-  vec3 P=vec3(0.,-60.,0.); vec2 size=vec2(0.); float al=0.,book=2.,rot=0.,base=0.,flip=g.w>.5?1.:-1.,L=sqrt(H),shd=1.;
+  // Some of it belongs to the lip running the other way from the peak.
+  bool oth=h4(id*57.31+3.).x<.30; float way=oth?-dir:dir,zb=oth?uW4[w].x+dir*uPk.w*age:W.y-dir*vp*age,z=zb+way*zeta*H,xb=W.x-c*age+wobv(w,z); float S=uW1[w].x,p=P0(max(zeta,oth?(z-W.y)*dir/H:(uW4[w].x-z)*dir/H)+lag(w,z,uT-age))*S*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z)),hs=hsv(w,z)*ss(.0,.2,uW2[w].x);
+  vec3 P=vec3(0.,-60.,0.); float low=H*hs*lev(w,.5,p); vec2 size=vec2(0.); float al=0.,book=2.,rot=0.,base=0.,flip=g.w>.5?1.:-1.,L=sqrt(H),shd=1.;
   if(ty==0){ // offshore wind tearing a veil off the crest
     float on=ss(.32,.43,p)*ss(.86,.72,p),lx=mix(-.41,edgeXi(p),r.y); vec4 A=mix(textureLod(tA,tuv(lx,p,1.),0.),textureLod(tA,tuv(lx,p,0.),0.),hol);
     // Linear drag on droplets. Fine spray reaches wind speed faster than the coarse drops.
@@ -34,20 +35,20 @@ void main(){
     float lift=sat(-uWind.x*.14),gust=.82+.25*sin(z*.72+uT);
     vec2 drift=uWind.xy*(age-travel)*gust;
     P=vec3(xb+(lx+hs*A.x)*H+c*travel+drift.x,
-           H*hs*A.y+(1.25+2.35*g.y+lift*1.7)*L*.45*age-(fine?1.67:4.6)*age*age,
+           low+H*hs*A.y+(1.25+2.35*g.y+lift*1.7)*L*.45*age-(fine?1.67:4.6)*age*age,
            z+drift.y+(g.z-.5)*1.8*age);
     size=H*vec2(.09+.39*k,.055+.30*k)*(.53+.65*r.z);
     al=on*(.26+.26*uWind.z+.28*lift)*ss(1.,.28,k)*ss(0.,.09,k)*ss(-2.3,-1.5,zeta);
     book=fine?2.:3.; if(!fine){al*=1.1;size*=.59;}
     rot=(g.x-.5)*.87;}
   else if(ty==3){ // heavy droplets flung off the lip and out of the impact
-    float on=ss(.47,.56,p)*ss(.86,.72,p)*mix(.4,1.,hol),lp=step(.5,r.w); float lip=edgeXi(p); vec4 A=mix(textureLod(tA,tuv(lip,p,1.),0.),textureLod(tA,tuv(lip,p,0.),0.),hol); P=lp>.5?vec3(xb+H*(lip+hs*A.x)+c*1.05*age,H*hs*A.y-3.*age*age+age*1.5,z):vec3(xb+H*1.15*hs+c*1.08*age,H*.16*hs+age*L*2.6*(.5+r.y)-4.6*age*age,z); P.xz+=uWind.xy*age*age*.12;size=H*vec2(.09+.22*k)*(.6+.6*r.z); al=on*1.2*ss(0.,.05,k)*(1.-k*.5); book=3.;}
+    float on=ss(.47,.56,p)*ss(.86,.72,p)*mix(.4,1.,hol),lp=step(.5,r.w); float lip=edgeXi(p); vec4 A=mix(textureLod(tA,tuv(lip,p,1.),0.),textureLod(tA,tuv(lip,p,0.),0.),hol); P=lp>.5?vec3(xb+H*(lip+hs*A.x)+c*1.05*age,low+H*hs*A.y-3.*age*age+age*1.5,z):vec3(xb+H*1.15*hs+c*1.08*age,low+H*.16*hs+age*L*2.6*(.5+r.y)-4.6*age*age,z); P.xz+=uWind.xy*age*age*.12;size=H*vec2(.09+.22*k)*(.6+.6*r.z); al=on*1.2*ss(0.,.05,k)*(1.-k*.5); book=3.;}
   else if(ty==5){ // haze blown out of the impact: it leaves the toe of the lip low and shoreward, then hangs and drifts
     float on=ss(.56,.64,p)*ss(1.,.86,p)*mix(.6,1.,hol),G=sqrt(9.81*H),thin=r.w*r.w;
     // A hollow lip lands like a plank, so the water leaves in a fan centred about 40 degrees above the flats.
     float ang=mix(.30,1.02,g.x),spd=G*mix(.45,1.15,r.y)*mix(.75,1.,hol),tau=T*(.34+.5*r.z),e=tau*(1.-exp(-age/tau));
     vec2 v0=vec2(c*.62+cos(ang)*spd,sin(ang)*spd);
-    P=vec3(xb+H*(1.02+.30*g.y)+v0.x*e+uWind.x*(age-e)*.8,H*.03+v0.y*e-1.15*age*age,z+(g.z-.5)*G*.34*e+uWind.y*(age-e)*.8);
+    P=vec3(xb+H*(1.02+.30*g.y)+v0.x*e+uWind.x*(age-e)*.8,low+H*.03+v0.y*e-1.15*age*age,z+(g.z-.5)*G*.34*e+uWind.y*(age-e)*.8);
     vec2 sv=(viewMatrix*vec4(v0*exp(-age/tau)+vec2(uWind.x,-1.5)*.5,0.,0.)).xy; rot=atan(sv.y,sv.x);
     size=H*${LITE ? 'vec2(.15+.38*k,.10+.31*k)' : 'vec2(.18+.44*k,.13+.36*k)'}*(.6+.75*r.z);
     al=on*mix(${LITE ? '.76,.38' : '.44,.24'},thin)*ss(0.,.08,k)*pow(1.-k,1.1)*ss(-4.2,-2.9,zeta);
@@ -61,7 +62,7 @@ void main(){
       float run=impulse*sqrt(9.81*H)*2.65;
       vec2 spread=vec2(cos(a),sin(a))*sqrt(s0.z)*(.14*H+.15*run);
       float zz=W.y+dir*(-1.48*H+run*(.72+.48*s0.w)-vp*.42*t0);
-      P=vec3(W.x+wobv(w,zz)+H*.52+spread.x,H*.32+spread.y*.85-.85*t0*t0,zz);
+      P=vec3(W.x+wobv(w,zz)+H*.52+spread.x,H*(.32-uPk.z)+spread.y*.85-.85*t0*t0,zz);
       P.xz+=uWind.xy*k*k*.55;
       size=H*vec2(.055+.24*k)*(.72+s0.z*.53);
       al=.48*ss(1.,.18,k)*ss(0.,.06,k)*hol;
@@ -103,10 +104,11 @@ export class LipSpray {
         float clock=uT/life+seed.x,age=fract(clock)*life, birth=uT-age;
         vec4 r=h4(key*3851.+floor(clock)*3.71),g=h4(key*957.+floor(clock)*5.2);
         float eta=splash?mix(-1.73,-.90,r.x):mix(-1.10,.04,r.x);
-        float z=W.y+dir*(eta*H-vp*age);
+        bool oth=fract(seed.w*17.3)<.30;
+        float z=oth?uW4[w].x-dir*(eta*H-uPk.w*age):W.y+dir*(eta*H-vp*age);
         float gain=uW1[w].x*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z));
         float h=hsv(w,z);
-        float p=P0(eta+lag(w,z,birth))*gain;
+        float p=P0(max(eta,oth?(z-W.y)*dir/H:(uW4[w].x-z)*dir/H)+lag(w,z,birth))*gain;
         float source=ss(.436,.49,p)*ss(.28,.65,h);if(!splash)source*=mix(.5,1.,coat(w,z));
         if(source<.01)return;
         vec3 x,vel;
@@ -130,7 +132,7 @@ export class LipSpray {
           vel+=vec3(.91*g.x-.23,.94*g.y-.59,.58*g.z-.29);
           source*=ho*ss(.605,.55,p);
         }
-        x*=H;
+        x*=H; x.y+=H*h*lev(w,.5,p);
         x.x+=W.x-c*age+wobv(w,z);
         float size=pow(r.z,3.);
         float drag=tau*(sheet?1.34:.23+.90*r.z);
@@ -197,7 +199,7 @@ void main(){
   vec3 q=mix(A.xyz,B.xyz,f); float al=mix(aA,aB,f)*(bore?1.-ss(.6,1.,(id.y-100.)/6.):1.),li=mix(floor(A.w),floor(B.w),f)/15.;
   if(fract(id.x)>.25)q+=(vec3(g.z,g.w,r.z)-.5)*vec3(.07,.06,.09);
   float z=(n+q.z/1.5)*Wz*dir,p=phs(w,z),hs=hsv(w,z),age=simAge(w,z); if(p<.50||hs<.08)return; al*=ss(.08,.4,hs)*(bore?ss(3.6,4.4,age):ss(4.4,3.7,age)); float amp=hs*mix(.55,1.,max(uW1[w].y,ss(.7,.85,p)));
-  vec3 P=vec3(W.x+wobv(w,z)+H*(q.x+.62*q.y*amp),H*q.y*amp*.66,z); vec3 v=vec3(dv.x+.62*dv.y,dv.y*.66,dv.z*dir)*H*16.;
+  vec3 P=vec3(W.x+wobv(w,z)+H*(q.x+.62*q.y*amp),H*(q.y*amp*.66+hs*lev(w,1.2,p)),z); vec3 v=vec3(dv.x+.62*dv.y,dv.y*.66,dv.z*dir)*H*16.;
   bool mist=g.x>.93; P.xz+=uWind.xy*(mist?.086:.016)*max(0.,q.y)*H; float big=pow(g.y,3.); float sz=(mist?H*(.09+.16*g.z):min(H,3.+.35*H)*(.011+.040*big))*uGrow; al*=mist?.17:mix(.80,.62,big);
   float dist=distance(P,cameraPosition),mn=dist*.0016; if(sz<mn){al*=sz/mn;sz=mn;} sz=min(sz,dist*(mist?.20:.045)); al*=ss(.35,1.4,dist); if(al<.01)return;
   vec4 mv=viewMatrix*vec4(P,1.); vec2 vs=(viewMatrix*vec4(v,0.)).xy; float sp=length(vs),st=mist?0.:min(sp*.030/sz*.5,1.5); vec2 ax=sp>.05?vs/sp:vec2(0.,1.); float an=mist?0.:ss(.1,1.,st); vec2 e=position.xy; float ra=r.x*6.283; vec2 rr=vec2(cos(ra),sin(ra)); ax=normalize(mix(rr,ax,an)); vec2 o=ax*e.y*(1.+st)*sz+vec2(ax.y,-ax.x)*e.x*sz*(1.-.25*an); mv.xy+=o; mv.z+=min(sz*.4,-mv.z*.2);

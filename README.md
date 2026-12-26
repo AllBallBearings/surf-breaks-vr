@@ -27,6 +27,7 @@ For local desktop testing, run `python3 -m http.server 3000` here and open http:
 | Carve / throw tail | Weight shift, arm tilt or stick left/right | A / D |
 | Cut back toward the whitewater | On the open shoulder, lean toward the beach and keep leaning | Hold A or D toward the beach |
 | Kick out over the back | Press A or X while riding, or hold a full lean up the face | Space, or hold A or D up the face |
+| Pick the left or the right off a peak (Pipeline, Nazaré, Mavericks) | Steer that way while paddling for the wave | Hold A or D while paddling for the wave |
 | Drive ahead of the lip | Lean or push the stick forward | W |
 | Tuck, then extend to pump | Crouch or squeeze and release a trigger | Hold and release S |
 | Stall to fall deeper into the tube | Weight back, stick back, grip or drag a hand on the wall | C (while riding) |

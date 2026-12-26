@@ -16,7 +16,7 @@ const NOISE = `float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)
 vec2 curlN(vec2 p){float e=.12;return vec2(vn(p+vec2(0.,e))-vn(p-vec2(0.,e)),vn(p-vec2(e,0.))-vn(p+vec2(e,0.)))/(2.*e);}`;
 const CHURN = `${WAVE}
 // where the wave is tearing the water up right now, and how much foam the surface carries there
-vec3 churn(vec2 q){int w=nearW(q.x);float H=uW0[w].z,xi=(q.x-uW0[w].x-wobv(w,q.y))/H;if(abs(xi)>5.8)return vec3(0.,0.,xi);float p=phs(w,q.y),hs=hsv(w,q.y);
+vec3 churn(vec2 q){int w=nearW(q.x,q.y);float H=uW0[w].z,xi=(q.x-uW0[w].x-wobv(w,q.y))/H;if(abs(xi)>5.8)return vec3(0.,0.,xi);float p=phs(w,q.y),hs=hsv(w,q.y);
   vec4 sheet=mix(textureLod(tC,tuv(xi,p,1.),0.),textureLod(tC,tuv(xi,p,0.),0.),uW1[w].y);
   // The outer fold stretches and sheds air before the impact. Inject bubbles
   // there and let the existing velocity projection spread them down the face.
@@ -26,9 +26,9 @@ vec3 churn(vec2 q){int w=nearW(q.x);float H=uW0[w].z,xi=(q.x-uW0[w].x-wobv(w,q.y
 // How the wave itself moves the water, with the same flow the surfer feels in sim.js: drawn back into the trough, up the face and over.
 // Grid labels do not follow the water, so foam left on a label slides over the sea like a sheet of glass. x = speed through the labels, y = through the lace's coordinate.
 // Worked out once a step and kept in zw of the velocity texture for the passes that follow.
-const CARRY = `vec2 carry(vec2 q){int w=nearW(q.x);float H=uW0[w].z,c=uW2[w].z,xi=(q.x-uW0[w].x-wobv(w,q.y))/H;if(abs(xi)>5.8)return vec2(0.);
+const CARRY = `vec2 carry(vec2 q){int w=nearW(q.x,q.y);float H=uW0[w].z,c=uW2[w].z,xi=(q.x-uW0[w].x-wobv(w,q.y))/H;if(abs(xi)>5.8)return vec2(0.);
   float p=phs(w,q.y),h=hsv(w,q.y),ho=uW1[w].y,e=.03;vec2 a=tuv(xi,p,1.),b=tuv(xi,p,0.);
-  vec4 B=mix(textureLod(tB,a,0.),textureLod(tB,b,0.),ho);float y=H*h*mix(textureLod(tA,a,0.).y,textureLod(tA,b,0.).y,ho);
+  vec4 B=mix(textureLod(tB,a,0.),textureLod(tB,b,0.),ho);float y=H*h*mix(textureLod(tA,a,0.).y,textureLod(tA,b,0.).y,ho)+H*h*lev(w,xi,p);
   vec2 T=vec2(1.+h*B.x,h*B.y);float L=max(length(T),.25),tx=T.x/L,qv=sqrt(max(c*c-17.66*max(y,0.),.1*c*c));
   float flow=ss(3.,2.,abs(xi))*mix(.24,1.,ss(.42,.51,p))*(c*tx-qv),lab=clamp((flow+c*(L-tx))/L,-.8*c,.8*c),lace=lab;
   if(xi>-.95){float z1=mix(textureLod(tA,tuv(xi+e,p,1.),0.).z,textureLod(tA,tuv(xi+e,p,0.),0.).z,ho),z0=mix(textureLod(tA,tuv(xi-e,p,1.),0.).z,textureLod(tA,tuv(xi-e,p,0.),0.).z,ho),g=h*(z1-z0)/(2.*e);lace=clamp(lab*(1.+g)-c*g,-6.,6.);}
@@ -40,7 +40,7 @@ export class Foam {
     const u = this.u = { ...U, tV: { value: null }, tP: { value: null }, tF: { value: null }, tD: { value: null }, uWin: { value: new THREE.Vector4(0, 0, SPAN, 1 / SPAN) }, uShift: { value: new THREE.Vector2() }, uDt: { value: .014 }, uRail: { value: new THREE.Vector4() }, uRailV: { value: new THREE.Vector4() }, uHit: { value: new THREE.Vector4() }, uGen: { value: new THREE.Vector2(1, 1) } };
     this.mV = pass(`${NOISE}${CHURN}${CARRY} uniform vec4 uRail,uRailV,uHit; // rail: label x,z, wash, radius
       void main(){vec2 q=lab(),s=vQ+uShift;vec2 v=texture2D(tV,s).xy;vec2 k0=carry(q);v=texture2D(tV,s-(v+vec2(k0.x,0.))*uDt*uWin.w).xy;v*=exp(-uDt*.16)*(1.-.5*uDt*length(v)*.12);
-      vec3 c=churn(q);if(c.x>.01){vec2 g=curlN(q/4.6+vec2(uT*.55,uT*.21))*2.3+curlN(q.yx/1.9+vec2(uT*.9,-uT*.7)).yx*vec2(1.,-1.)*1.25;v+=(g*(1.1+.12*uW0[nearW(q.x)].z)+vec2(1.1,0.)-v)*sat(c.x*uDt*3.6);}
+      vec3 c=churn(q);if(c.x>.01){vec2 g=curlN(q/4.6+vec2(uT*.55,uT*.21))*2.3+curlN(q.yx/1.9+vec2(uT*.9,-uT*.7)).yx*vec2(1.,-1.)*1.25;v+=(g*(1.1+.12*uW0[nearW(q.x,q.y)].z)+vec2(1.1,0.)-v)*sat(c.x*uDt*3.6);}
       v+=(curlN(q/9.+uT*.05)*.045+uWind.xy*.013)*uDt;
       vec2 r=q-uRail.xy;float k=exp(-dot(r,r)/(uRail.w*uRail.w));v+=(uRailV.xy+r*uRailV.z)*k*sat(uRail.z*uDt*7.);
       r=q-uHit.xy;float l=length(r);v+=r/max(l,.2)*uHit.z*exp(-l*l/(uHit.w*uHit.w))*uDt*22.;

@@ -18,7 +18,9 @@ vec3 hullPt(vec3 P){return (uBI*vec4(P,1.)).xyz;}`;
 const BOIL = `uniform highp sampler2DArray tBoil;
 `;
 const GRID = `uniform vec4 uGX[${NX / 4}],uGZ[${NZ / 4}];
-float gX(int i){return uGX[i>>2][i&3];} float gZ(int j){return uGZ[j>>2][j&3];}`;
+float gX(int i){return uGX[i>>2][i&3];} float gZ(int j){return uGZ[j>>2][j&3];}
+// The columns bend with the crest, or the fine ones would miss the lip wherever the line curves.
+float gXb(int i,float z){float x=gX(i),b=0.;for(int k=0;k<${NW};k++)b+=bendv(k,z)*ss(6.6,2.2,abs(x-uW0[k].x)/uW0[k].z);return x+b;}`;
 // The surface is worked out once per frame, one texel per grid vertex, and both eyes read the result.
 // o0 = position, wave index + old whitewater   o1 = normal (octahedral), foam, fold + stretch
 // o2 = tangent, phase, sky visibility          o3 = thickness, arclength, label, height scale
@@ -33,9 +35,9 @@ float lumps(vec2 q,float l){float a=l+7.*sin(q.x*.13+1.3*sin(q.y*.071))+6.*sin(q
   return (mix(textureLod(tBoil,vec3(q/9.,mod(floor(a),32.)),3.).b,textureLod(tBoil,vec3(q/9.,mod(floor(a)+1.,32.)),3.).b,fract(a))-.56)*.13*fits(3.)+(textureLod(tBoil,vec3(q.yx/3.4,mod(floor(b),32.)),3.).b-.56)*.05*fits(1.1);}
 vec2 oct(vec3 n){n/=abs(n.x)+abs(n.y)+abs(n.z);return n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x<0.?-1.:1.,n.z<0.?-1.:1.);}
 void main(){
-  int i=int(gl_FragCoord.x),j=int(gl_FragCoord.y); float X=gX(i),z=gZ(j);
+  int i=int(gl_FragCoord.x),j=int(gl_FragCoord.y); float z=gZ(j),X=gXb(i,z);
   rowGap=j<${NZ - 1}?gZ(j+1)-z:z-gZ(j-1);
-  int w=nearW(X); Srf s=surf(X,z,w); vec3 P=s.P; float H=uW0[w].z;
+  int w=nearW(X,z); Srf s=surf(X,z,w); vec3 P=s.P; float H=uW0[w].z;
   // whitewater left behind by every wave that has already broken here
   float tr=wake(X,z);
   float D=distance(uEye,P),nr=ss(1.2,4.5,D);
@@ -45,7 +47,7 @@ void main(){
   // travelling. Everything above that is airborne water, which spray.js draws as haze.
   float up=0.; if(s.p>.555&&s.hs>.05&&s.xi>-.9){float wx=uW0[w].x+wobv(w,z),xs=(P.x-wx)/H,k=max(ss(1.0,1.12,s.xi),ss(.80,.88,s.p)*ss(.35,.8,xs))*ss(2.88,2.5,xs)*s.hs*mix(.55,1.,max(uW1[w].y,ss(.7,.85,s.p)))*ss(.46,.95,simAge(w,z))*part;
     if(k>.01){float n=textureLod(tWW,vec2(z/(1.9*H)+uT*.021,xs*.21-uT*.05),4.).b,rag=.45+1.1*n,e=.05,soft=mix(.07,.17,uW1[w].y);
-      float za=simH(w,xs,z+.07*H),zc=simH(w,xs,z-.07*H),h0=(.5*simH(w,xs,z)+.25*(za+zc))*k,h=soft*h0/(1.+1.15*h0)*rag*H,d=h-P.y,
+      float za=simH(w,xs,z+.07*H),zc=simH(w,xs,z-.07*H),h0=(.5*simH(w,xs,z)+.25*(za+zc))*k,h=soft*h0/(1.+1.15*h0)*rag*H,d=h+H*s.hs*lev(w,min(xs,s.xi),s.p)-P.y,
         thin=ss(.03,.42,h0*rag),m=ss(-.05*H,.06*H,d)*thin; // the trough lies below sea level, so without this the first drops would fill it to the brim along a straight line
       if(m>0.){float g=soft/((1.+1.15*h0)*(1.+1.15*h0))*rag,hx=(simH(w,xs+e,z)-simH(w,xs-e,z))*k*g/(2.*e),hz=(za-zc)*k*g/.14;
         up=max(d,0.)*m;P+=vec3(.95,1.,0.)*up;s.N=normalize(mix(s.N,normalize(vec3(-hx,1.,-hz)),m*ss(.01*H,.06*H,d)));s.foam=max(s.foam,ss(-.004*H,.075*H,d)*1.06*thin);}}}
@@ -92,12 +94,12 @@ uniform highp sampler2D tS0,tS1,tS2,tS3;
 varying vec3 vP,vN,vT,vTube; varying vec3 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt;
 void main(){
   ivec2 q=ivec2(position.xy+.5); vec4 a=texelFetch(tS0,q,0),b=texelFetch(tS1,q,0),c=texelFetch(tS2,q,0),d=texelFetch(tS3,q,0);
-  float X=gX(q.x),z=gZ(q.y),H; int w=int(a.w); H=uW0[w].z; vP=a.xyz;
+  float z=gZ(q.y),X=gXb(q.x,z),H; int w=int(a.w); H=uW0[w].z; vP=a.xyz;
   vSilt=silt(vP.xz);
   vN=vec3(b.x,1.-abs(b.x)-abs(b.y),b.y); if(vN.y<0.)vN.xz=(1.-abs(vN.zx))*vec2(vN.x<0.?-1.:1.,vN.z<0.?-1.:1.); vN=normalize(vN);
   vT=vec3(c.xy,0.); vFold=vec3(floor(b.w)/255.,fract(b.w)/.99,lipFoam(w,z,c.z,d.z));
   // Local transverse coordinates and distance down the tube to daylight, in wave heights.
-  vTube=vec3((vP.x-uW0[w].x-wobv(w,z))/H,vP.y/H,-(z-uW0[w].y)*uW0[w].w/H-lag(w,z,uT));
+  vTube=vec3((vP.x-uW0[w].x-wobv(w,z))/H,vP.y/H-d.w*lev(w,d.z,c.z),-zet(w,z)-lag(w,z,uT));
   vA=vec4(c.zw,b.z,d.x).xzyw; vB=vec4(d.y,z,d.zw); vC=vec4(fract(a.w)/.99,uW0[w].w,X,uW0[w].x*.8);
 #ifdef LITE
   // Everything broad enough to be drawn by the grid is settled here instead of once per pixel.
@@ -475,13 +477,15 @@ export class Ocean {
     const tot = C[c - 1]; for (let i = 0, j = 0; i < n; i++) { const t = i / (n - 1) * tot; while (j < c - 2 && C[j + 1] < t) j++; const f = (t - C[j]) / (C[j + 1] - C[j] || 1); out[i >> 2].setComponent(i & 3, X[j] + (X[j + 1] - X[j]) * f); }
   }
   layout(px, pz, waves) {
+    { const at = g => { let b = 0; for (const w of waves.list) { const t = Math.min(1, Math.max(0, (6.6 - Math.abs(g - w.x) / w.H) / 4.4)); b += waves.bend(w, pz) * t * t * (3 - 2 * t); } return g + b; }; // undo the bend of the columns, so the finest ones still sit under the board
+      let lo = px - 80, hi = px; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; at(m) < px ? lo = m : hi = m; } px = hi; }
     // columns bunch up through the folding part of the two nearest waves
     let a = null, b = null; for (const w of waves.list) { const d = Math.abs(w.x - px); if (!a || d < Math.abs(a.x - px)) { b = a; a = w; } else if (!b || d < Math.abs(b.x - px)) b = w; } const near = b ? [a, b] : [a];
     let m = 0; const P = this.probe; for (const r of this.rel) P[m++] = px + r; for (const w of near) for (let i = -40; i <= 40; i++) P[m++] = w.x + i / 40 * 1.6 * w.H;
     this.spread(this.gx, NX, -4200, 720, m, x => { let d = 1 / (.30 + .115 * Math.abs(x - px)); for (const w of near) { const u = (x - w.x) / w.H, b = Math.exp(-(((u - .12) / .62) ** 4)); if (b > .01) d = Math.max(d, b / (.0125 * w.H + .0048 * Math.abs(px - w.x))); if (u > .4 && u < 3) d = Math.max(d, 1 / (.045 * w.H + .006 * Math.abs(px - w.x))); } return d; });
     // rows bunch up around the surfer, and along the stretch of crest where the lip is folding over
-    m = 0; for (const r of this.rel) P[m++] = pz + r; for (let i = 0; i <= 60; i++) P[m++] = a.zb + a.dir * a.H * (1.4 - i / 60 * 5.4);
+    m = 0; for (const r of this.rel) P[m++] = pz + r; for (let i = 0; i <= 60; i++) P[m++] = a.zb + a.dir * a.H * (1.4 - i / 60 * 5.4); for (let i = 0; i <= 30; i++) P[m++] = a.zo - a.dir * a.H * (1.4 - i / 30 * 4);
     const dx = Math.abs(a.x - px) * .5, live = a.fade * a.S;
-    this.spread(this.gz, NZ, -3300 + pz, 3300 + pz, m, z => { const D = Math.abs(z - pz), n = 1 / (D < 110 ? .13 + .036 * D : 4.1 + .3 * (D - 110)), q = (z - a.zb) * a.dir / a.H, k = Math.exp(-(((q + 1.1) / 2.1) ** 4)) * live; return k > .01 ? Math.max(n, k / (.013 * a.H + .011 * Math.hypot(D, dx))) : n; });
+    this.spread(this.gz, NZ, -3300 + pz, 3300 + pz, m, z => { const D = Math.abs(z - pz), n = 1 / (D < 110 ? .13 + .036 * D : 4.1 + .3 * (D - 110)), q = (z - a.zb) * a.dir / a.H, q2 = (a.zo - z) * a.dir / a.H, k = Math.max(Math.exp(-(((q + 1.1) / 2.1) ** 4)), .35 * Math.exp(-(((q2 + .8) / 1.5) ** 4))) * live; return k > .01 ? Math.max(n, k / (.013 * a.H + .011 * Math.hypot(D, dx))) : n; });
   }
 }

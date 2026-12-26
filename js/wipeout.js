@@ -56,18 +56,18 @@ void main(){vec3 L=(uSunCol*.34+mix(uHor,uZen,.4)*.45)*uDim; vec4 c; if(vK.y>.5)
   stop() { this.on = false; this.group.visible = false; }
   // velocity of the water: the wave's roll, plus eddies
   field(p, o) {
-    const w = this.wave, W = this.W, H = w.H, ph = W.phase(w, p.z), k = ss(.46, .60, ph) * w.fade, rx = (p.x - w.x) / H - .58, ry = p.y / H - .30, r2 = rx * rx + ry * ry, a = .40, sp = .95 * this.g / a * Math.exp(.5 * (1 - r2 / (a * a))) * k, ent = Math.exp(-Math.max(0, r2 - .3) * 1.2) * k * mix(1.0, .50, ss(1.6, 3.6, this.t / this.k)), T = this.power, m = this.t;
+    const w = this.wave, W = this.W, H = w.H, ph = W.phase(w, p.z), k = ss(.46, .60, ph) * w.fade, rx = (p.x - w.x - W.bend(w, p.z)) / H - .58, ry = p.y / H - .30 + W.b.peak.draw, r2 = rx * rx + ry * ry, a = .40, sp = .95 * this.g / a * Math.exp(.5 * (1 - r2 / (a * a))) * k, ent = Math.exp(-Math.max(0, r2 - .3) * 1.2) * k * mix(1.0, .50, ss(1.6, 3.6, this.t / this.k)), T = this.power, m = this.t;
     o.set(ry * sp + W.c * ent, -rx * sp, w.dir * w.vp * .15 * ent); const s = this.seed, A = 5.2 * T * Math.sqrt(H / 6.5); o.x += A * n1(p.y * 1.1 + m * 3.1, s) * .8; o.y += A * n1(p.z * .9 + m * 3.7, s + 9); o.z += A * n1(p.x * .35 + m * 3.3, s + 21); return o;
   }
   step(dt, input) {
     const W = this.W, w = this.wave, H = w.H, T = this.t += dt, q = T / this.k, sev = this.sev, surf = W.at(this.p.x, this.p.z), top = surf.P[1], inW = this.up ? false : W.inside(this.p.x, this.p.y, this.p.z) || this.p.y < -.05 && T > .25, ev = [];
-    const passed = ss(.4, 2.2, (this.p.x < w.x ? (w.x - this.p.x) / H : 0)); this.power = Math.max(0, (q < 2.8 ? 1 : Math.exp(-(q - 2.8) / 1.15)) * (1 - .55 * passed)); const next = ss(.6, .9, sev) * Math.exp(-(((q - 3.95) / .42) ** 2)); this.power = Math.max(this.power, .8 * next); // in the worst of it the next wave of the set goes over you too
+    const passed = ss(.4, 2.2, Math.max(0, (w.x + W.bend(w, this.p.z) - this.p.x) / H)); this.power = Math.max(0, (q < 2.8 ? 1 : Math.exp(-(q - 2.8) / 1.15)) * (1 - .55 * passed)); const next = ss(.6, .9, sev) * Math.exp(-(((q - 3.95) / .42) ** 2)); this.power = Math.max(this.power, .8 * next); // in the worst of it the next wave of the set goes over you too
     if (next > .5 && !this.second && !this.up) { this.second = true; ev.push('second'); this.shake = 1; }
     if (inW && !this.wasIn) { ev.push(this.hits++ ? 'dunk' : 'impact'); this.shake = 1; this.v.multiplyScalar(.62); if (T < 3) this.w.add(t1.set(n1(T * 9, 1) * 5, n1(T * 7, 2) * 4, -4)); } if (!inW && this.wasIn && !this.up && T < 4) ev.push('air'); this.wasIn = inW;
     const u = this.field(this.p, t2), calm = ss(3.8, 6.0, q) * (1 - next);
     if (!this.up) {
-      if (inW) { this.v.lerp(u, 1 - Math.exp(-dt * 3.4)); this.v.y += dt * (q < 3 ? .5 : 1.2 + 2.6 * calm); if (q > 4.6) this.v.y += dt * 2.6 * (input.swim || 0); const deep = Math.max(-W.b.depth + .55, top - this.deep), k = ss(2.2 / this.k, 3 / this.k, q) * ss(5.4, 4.6, q); if (k > 0) { this.v.y += clamp(deep - this.p.y, -1.8, 1.8) * 9 * k * dt; this.v.y *= 1 - 1.5 * k * dt; } } else this.v.y -= 9.81 * dt;
-      this.p.addScaledVector(this.v, dt); const fl = -W.b.depth + .42; // the reef is right there
+      if (inW) { this.v.lerp(u, 1 - Math.exp(-dt * 3.4)); this.v.y += dt * (q < 3 ? .5 : 1.2 + 2.6 * calm); if (q > 4.6) this.v.y += dt * 2.6 * (input.swim || 0); const deep = Math.max(-W.floor + .55, top - this.deep), k = ss(2.2 / this.k, 3 / this.k, q) * ss(5.4, 4.6, q); if (k > 0) { this.v.y += clamp(deep - this.p.y, -1.8, 1.8) * 9 * k * dt; this.v.y *= 1 - 1.5 * k * dt; } } else this.v.y -= 9.81 * dt;
+      this.p.addScaledVector(this.v, dt); const fl = -W.floor + .42; // the reef is right there
       if (this.p.y < fl) { this.p.y = fl; if (this.v.y < -1.6) { ev.push('reef'); this.shake = Math.min(1.3, -this.v.y * .22); this.w.x += this.v.z * 1.6; this.w.z -= this.v.x * .5; } this.v.y = Math.abs(this.v.y) * .35; this.v.x *= .8; this.v.z *= .8; }
       if (q > 5.6 - .5 * sev && inW) this.p.y = Math.min(this.p.y + dt * (.30 + .7 * (input.swim || 0) + sev + 2 * ss(7.5, 9, q)), top); if (q > 5.2 && this.p.y > top - .16) { this.up = true; this.tu = 0; ev.push('surface'); }
       // spin: half the water's own rotation, plus whatever the eddies do to arms and legs
@@ -86,7 +86,7 @@ void main(){vec3 L=(uSunCol*.34+mix(uHor,uZen,.4)*.45)*uDim; vec4 c; if(vK.y>.5)
     const m = inW ? clamp(.30 + .75 * this.power + .3 * n1(T * 2.1, this.seed) * this.power, 0, 1) * mix(1, .18 + .5 * sev, ss(3.6, 5.4, q)) : 0; // big surf is still full of foam when you come up through it
     this.u.uMurk.value += (m - this.u.uMurk.value) * Math.min(1, dt * (inW ? 9 : 14)); this.u.uAir.value = inW ? clamp(.22 + this.power, 0, 1) : 0; this.u.uDim.value = mix(1, .62, sub * ss(1, 3, T)) * Math.exp(-.11 * Math.max(0, top - this.p.y - 2)); this.group.visible = inW || this.u.uMurk.value > .02;
     // the board, on its leash
-    const bu = this.field(this.bp, V()), bs = W.at(this.bp.x, this.bp.z).P[1], bi = this.bp.y < bs; if (bi) { this.bv.lerp(bu, 1 - Math.exp(-dt * 2.2)); this.bv.y += dt * 9 * clamp(bs - this.bp.y, 0, 1); } else this.bv.y -= 9.81 * dt; this.bp.addScaledVector(this.bv, dt); if (this.bp.y < -W.b.depth + .2) this.bp.y = -W.b.depth + .2;
+    const bu = this.field(this.bp, V()), bs = W.at(this.bp.x, this.bp.z).P[1], bi = this.bp.y < bs; if (bi) { this.bv.lerp(bu, 1 - Math.exp(-dt * 2.2)); this.bv.y += dt * 9 * clamp(bs - this.bp.y, 0, 1); } else this.bv.y -= 9.81 * dt; this.bp.addScaledVector(this.bv, dt); if (this.bp.y < -W.floor + .2) this.bp.y = -W.floor + .2;
     const lx = t1.copy(this.p).addScaledVector(t2.copy(UP).applyQuaternion(this.body), -1.45), d = this.bp.clone().sub(lx), L = d.length(); if (L > 2.7) { this.bp.copy(lx).addScaledVector(d, 2.7 / L); this.bv.addScaledVector(d, -(L - 2.7) * 9 / L * Math.min(1, dt * 30)); }
     if (this.up || q > 5) { this.bp.y += (bs + .04 - this.bp.y) * Math.min(1, dt * 3); this.bw.multiplyScalar(Math.exp(-dt * 2)); const y = t1.copy(UP).applyQuaternion(this.bq); if (Math.abs(y.y) < .999) this.bw.addScaledVector(y.clone().cross(UP), dt * 22); } else this.bw.lerp(t1.set(n1(T * 2, 31) * 9, n1(T * 1.7, 33) * 7, n1(T * 2.2, 35) * 9), Math.min(1, dt * 2) * this.power); spin(this.bq, this.bw, dt);
     return ev;

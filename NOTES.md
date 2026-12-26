@@ -158,3 +158,23 @@ Chosen target: the best picture that still runs on a Quest 2, so nothing here ne
 - `tools/test-kickout.mjs` runs 600 of them. The button works every time. The held lean can still put you into a lip that is already throwing, nearly always at Teahupo'o and Pipeline.
 - **Foam on the lip.** `Waves.coat()` gives each wave an amount from 0 (glass) to 1 (coated, as every wave used to be). The first wave after a lull and the bigger ones that break further out are cleaner; later waves in a set, rough wind, low tide and running in over old foam add to it. `coat()` in `glsl.js` breaks it into patches along the crest. It is for drawing only and does not touch the ride.
 - The tide is a 12.42-hour cycle taken from the clock, not the real tide at each place, and changes nothing but this foam.
+
+## The shape of each break, seen from above
+
+Every wave used to be broken from the lip back to the horizon. `peak` in `js/breaks.js` now gives each place its own plan. The physics (`zet`, `bend`, `lev`, `hs` in `js/sim.js`) and the shaders (`zet`, `bendv`, `lev`, `hsv` in `js/glsl.js`) must stay identical.
+
+| Break | Plan |
+| --- | --- |
+| Teahupo'o | Strong crescent. The water is drawn 2 to 3 m below sea level in front of a heavy wave. The far end of the break hardly moves, so it is a left only |
+| Pipeline | An A-frame: Pipeline left, Backdoor right, and another peak further along the reef |
+| Waimea | One peak with a short shoulder the other way |
+| Sunset | Several peaks, with a wide one further along |
+| Nazaré | A narrow wedge that runs both ways, with a second peak |
+| Jaws | A bowl, bent well forward at the ends |
+| Mavericks | A peak with a long right and a shorter left |
+
+- The broken stretch lies between two lips running apart from the peak. Width, bend and the next peak differ from wave to wave, and about one in eight breaks along a longer section at once.
+- The middle of the crescent travels with the pocket. Fixed to the reef, it had the surfer climbing the curve all ride, which shortened barrels at Teahupo'o by more than half.
+- `draw` lowers the trough and the face together, so the face keeps its height. The sea bed is set lower by the same amount (`Waves.floor`), which leaves `depth` metres over the reef under the wave.
+- The grid's columns bend with the crest (`gXb` in `js/ocean.js`).
+- The numbers are judged from descriptions of each place, not from survey data. The simulated splash drops (`SimSpray`) still follow only the lip you ride.
