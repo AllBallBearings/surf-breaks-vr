@@ -10,6 +10,19 @@ For your own ride, select **Assisted** takeoff, **Guided** assistance and **Play
 
 Use the arrows by the break name to change locations. **Session** controls the swell, lighting, wind, boats and takeoff. **Surfer** picks a male or female surfer, skin tone and suit color, and sets direction, steering, assistance, stance, comfort, headset resolution wipeouts and on-screen tips. Everyone wears a wetsuit in the cold water at Nazaré and Mavericks. Elsewhere it's boardshorts or a two-piece swimsuit. The browser stores your choices locally.
 
+## Sound
+
+Use **Sound** before entering the water or the speaker button during screen play and **Watch ride**. In VR, press **B / Y** and point at **−** or **+**. Press **B / Y** again to resume the same ride. Volume changes apply immediately and save locally. Zero mutes a channel. **Reset sound** restores the defaults.
+
+| Control | Default | What you hear |
+|---|---:|---|
+| Master | 80% | The full mix |
+| Waves & foam | 90% | Breaking waves, land echoes, barrel, spit, surface foam and underwater churn |
+| Wind | 70% | Gusts and air moving past your head |
+| Board & surfer | 90% | Paddling, foot placement, board, turns, splashes, impacts and breathing |
+
+Headphones make it easier to follow the breaking lip when you turn your head. See [sound design and sources](SOUND.md) for the differences between breaks.
+
 ## Running the game
 
 Host this folder as a static site. Include index.html, style.css, .nojekyll and the assets, js and vendor directories. With GitHub Pages, choose **Settings → Pages → Deploy from a branch** and select your intended release branch and its root folder. Open the HTTPS address in Meta Quest Browser. WebXR needs a secure context.
@@ -49,6 +62,7 @@ On touch screens, slide the left pad to vary rail pressure. Use the right button
 
 ## Tuning and tests
 
+- `node tools/test-audio.mjs` checks the sound bank, contacts, foam and acoustic paths across breaks, wind, swell sizes and directions.
 - `js/breaks.js` defines the size, reef depth, natural direction, section timing, water color, silt, leftover foam and hold-down strength at each break.
 - `js/conditions.js` holds the directional spectra, wind presets and light settings. `js/sun.js` handles the environment map. `js/coast.js` builds the near beach and the shared plant, rock and cliff material. `js/headland.js` builds the shores at Nazaré, Jaws and Mavericks from a line of points along the water.
 - `js/sim.js` and `js/glsl.js` share the surface coefficients. The cross-sections come from `tools/bake-wave.mjs`. `js/foam.js` evolves foam on the GPU and `js/spray.js` handles plume, spray and droplet motion. `js/body.js` and `js/rider.js` solve poses and deck contact. `js/suits.js` cuts the swimsuit and wetsuit and lists the colors.

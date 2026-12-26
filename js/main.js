@@ -1,5 +1,5 @@
 import { ScreenInput, curve, damp } from './controls.js';
-import { menu } from './menu.js';
+import { menu, soundControls } from './menu.js';
 import { BANDS, options } from './conditions.js';
 import { Sunlight } from './sun.js';
 import * as THREE from 'three';
@@ -11,13 +11,14 @@ import { Foam } from './foam.js';
 import { Wipeout } from './wipeout.js';
 import { World } from './world.js';
 import { Rider, SKINS } from './rider.js';
-import { Sound } from './audio.js';
+import { Sound, prepareAudio } from './audio.js';
+import { VOLUMES, levels } from './acoustics.js';
 import { Panel } from './hud.js';
 import { LITE } from './device.js';
 import { DYES } from './suits.js';
 const $ = q => document.querySelector(q), V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), UP = V3(0, 1, 0), args = new URLSearchParams(location.search);
 // ---------- settings ----------
-const defaults = { spot: 'teahupoo', size: 1, dir: 'natural', assist: 0, stance: 'regular', comfort: true, tumble: false, tips: true, surfer: 'male', skin: 1, dye: 0, sharp: 1,
+const defaults = { ...levels, spot: 'teahupoo', size: 1, dir: 'natural', assist: 0, stance: 'regular', comfort: true, tumble: false, tips: true, surfer: 'male', skin: 1, dye: 0, sharp: 1,
   time:'day', clouds:'scattered', wind:'offshore', crowd:true, start:'lineup', steer:'blend' };
 export const cfg = {...defaults};
 const choices = { spot:Object.keys(BREAKS), size:[0,1,2,3],dir:['natural','left','right'],assist:[0,1,2],
@@ -28,10 +29,12 @@ try { saved=JSON.parse(localStorage.getItem('surf-breaks') || '{}') || {}; } cat
 for (const [k,d] of Object.entries(defaults)) {
   const raw=args.get(k) ?? saved[k];
   const v=typeof d==='number' ? Number(raw) : typeof d==='boolean' && typeof raw==='string' ? !['0','false','off'].includes(raw) : raw;
-  if ((choices[k] || [true,false]).includes(v)) cfg[k]=v;
+  if (k in VOLUMES) {
+    if (raw!=null && raw!=='' && Number.isInteger(v) && v>=0 && v<=100) cfg[k]=v;
+  } else if ((choices[k] || [true,false]).includes(v)) cfg[k]=v;
 }
 const fitSize = () => { if (!BREAKS[cfg.spot].sizes[cfg.size]) cfg.size = 0; }; fitSize(); // not every break has a small day
-const saveCfg = () => { try { localStorage.setItem('surf-breaks', JSON.stringify(cfg)); } catch { } };
+const saveCfg = (values=cfg) => { try { localStorage.setItem('surf-breaks', JSON.stringify(values)); } catch { } };
 const ENV = { tahiti: { az: -98, el: 36, sun: [3.45, 3.12, 2.48], hor: [.94, 1.05, 1.27], zen: [.15, .30, .64], haze: 0 }, oahu: { az: 80, el: 21, sun: [3.65, 3.02, 2.05], hor: [1.10, 1.13, 1.24], zen: [.15, .29, .60], haze: .04 } };
 // The outer coasts share the O'ahu sky: a low winter sun over the surfer's right shoulder, which is south at Nazare and Mavericks and west at Jaws.
 Object.assign(ENV, { maui: { ...ENV.oahu, haze: .05 }, nazare: { ...ENV.oahu, haze: .10 }, california: { ...ENV.oahu, haze: .16 } });
@@ -52,6 +55,19 @@ for (let i = 0; i < NW; i++) for (const k of ['uW0', 'uW1', 'uW2', 'uW3']) U[k].
 const sun = new THREE.DirectionalLight('#fff', 3); scene.add(sun, sun.target); sun.castShadow = true; sun.shadow.mapSize.set(LITE ? 512 : 1024, LITE ? 512 : 1024); Object.assign(sun.shadow.camera, { left: -1.35, right: 1.35, top: 1.35, bottom: -1.35, near: .5, far: 9 }); sun.shadow.normalBias = .014; sun.shadow.bias = -.0006; sun.shadow.radius = 2.5; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
 const sunlight=new Sunlight(U,scene,sun,R);
 const ocean = new Ocean(U), world = new World(U), rider = new Rider(U), edges = new LipSpray(U), spray = new WaveSpray(U), burstSim = new SimSpray(U), foam = new Foam(U), wipe = new Wipeout(U), splash = new Splash(U), snd = new Sound(), panel = new Panel();
+let audioBank;
+function startSound() {
+  snd.setMix(cfg);
+  snd.start(audioBank);
+  audioBank=null;
+}
+function changeVolume(k,v) {
+  cfg[k]=v;
+  snd.setMix(cfg);
+  if(initialSettings)initialSettings[k]=v;
+  // Paused VR sessions can have unconfirmed break changes.
+  saveCfg(initialSettings||cfg);
+}
 scene.add(ocean.mesh, world.group, edges.mesh, spray.mesh, burstSim.mesh, splash.mesh, wipe.group); rig.add(panel.mesh); const boardRoot = new THREE.Group(), bodyRoot = new THREE.Group(); boardRoot.add(rider.board); scene.add(boardRoot, bodyRoot);
 // fade + comfort vignette, glued to the eyes
 const veil = new THREE.Mesh(new THREE.SphereGeometry(.3, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, uniforms: { f: { value: 1 }, v: { value: 0 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float f,v;varying vec3 p;void main(){float c=-normalize(p).z;float a=max(f,v*smoothstep(.90,.62,c));if(a<.004)discard;gl_FragColor=vec4(.004,.012,.016,a);}' })); veil.renderOrder = 99; veil.frustumCulled = false; cam.add(veil); const veilU = veil.material.uniforms;
@@ -110,7 +126,7 @@ async function setup() {
   rider.look(b,b.long||b.sections==='drop'?1.32:1);
   lineup();
 }
-function lineup() { W = new Waves(cfg.spot, cfg.size, cfg.dir, cfg.wind);
+function lineup() { snd.reset(); W = new Waves(cfg.spot, cfg.size, cfg.dir, cfg.wind);
   const b=W.b,worse=[.75,1,1.3,.5][cfg.size];
   U.uTint.value.set(...b.tint);U.uSilt.value.set(...b.mud,Math.min(.6,b.silt[0]*worse));U.uSiltIn.value.set(Math.min(.92,b.silt[1]*worse),b.silt[2]);
   U.uFroth.value=clamp((W.H-4)/13*b.churn,0,1);
@@ -141,17 +157,17 @@ function onEvent(e) {
     }
   }
   if (k === 'duck') {
-    snd.hit(.95, 520, .85, 'lowpass', .45, 130); snd.thud(.55); buzz(.65, 140);
+    snd.dive(); buzz(.65, 140);
     burst(14); foam.u.uHit.value.set(S.X, S.z, .85, 1.6);
     if (!auto) say('Duck dive!', 'Knife deep under the vortex', 1.5);
   }
   if (k === 'duck_clear') {
-    snd.hit(.85, 1650, .8, 'lowpass', .35, 340); buzz(.5, 120); burst(12);
+    snd.splash(.63); buzz(.5, 120); burst(12);
     foam.u.uHit.value.set(S.X, S.z, .65, 1.4);
     if (!auto) say('Punched through!', 'Clean out the back of the wave', 2.0);
   }
   if (k === 'duck_up') {
-    snd.hit(.65, 1400, .6, 'lowpass', .35, 300); buzz(.3, 80); burst(8);
+    snd.splash(.42); buzz(.3, 80); burst(8);
   }
   if (k === 'crest_over') {
     snd.hit(.6, 1100, .5, 'bandpass', .5, 420); buzz(.35, 90);
@@ -161,8 +177,8 @@ function onEvent(e) {
   if (k === 'ride') { flow.easy=false;input.trim=0;input.sit=false;input.duck=false;
     if(touch){$('#buttons [data-key=KeyW]').textContent='Drive';$('#buttons [data-key=KeyC]').textContent='Stall';}
     world.setBreak(W.b,S.wave.dir,cfg.crowd);
-     keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.hit(.8, 900, .5); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (!auto && S.state==='ride'&&!panel.menuOn) say('Find your line', isXR()?'Stick to carve · Trigger to tuck · Grip to stall':K('A / D carve & throw tail · W drives · S pumps · C stalls','Slide to carve · Hold Tuck to pump'),2.6); }, 1100); } }
-  if (k === 'move') { snd.carve(.85); buzz(.45, 95); if (!auto) say(a, a2 || '', 1.8); }
+     keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.plant(rider.len>1); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (!auto && S.state==='ride'&&!panel.menuOn) say('Find your line', isXR()?'Stick to carve · Trigger to tuck · Grip to stall':K('A / D carve & throw tail · W drives · S pumps · C stalls','Slide to carve · Hold Tuck to pump'),2.6); }, 1100); } }
+  if (k === 'move') { snd.carve(.85,-Math.sign(bank||1)); buzz(.45, 95); if (!auto) say(a, a2 || '', 1.8); }
   if (k === 'barrel' && !auto) buzz(.5, 300);
   if (k === 'exit') { snd.spit(); buzz(1, 350); if (!auto) say('Spat out', `${a} seconds in the barrel`, 2.4); }
   if (k === 'missed' && !auto) say('Missed it', 'Paddle earlier and harder. Another one is coming.', 3);
@@ -230,7 +246,7 @@ function readXR(frame, dt) {
     const v = k.p ? pos.clone().sub(k.p).divideScalar(Math.max(dt, .004)) : V3(); k.p = pos.clone(); k.pv.lerp(v, .5); const back = -k.pv.dot(fwd), below = headL.y - pos.y;
     const palm = rig.localToWorld(pos.clone().add(V3(0, 0, -.10).applyQuaternion(quat))); let wet = false; if (S.state !== 'ride') wet = palm.y < S.pos[1] + .16; else { k.n = ((k.n || (h === 'left' ? 0 : 2)) + 1) % 4; if (k.n === 0) k.in = W.inside(palm.x, palm.y, palm.z); wet = k.in; }
     handBack[h] = back; handWet[h] = wet || (cfg.assist < 2 && below > .24); handPalm[h] = palm; handCtl[h] = k;
-    if (!panel.menuOn && S.state !== 'ride' && back > .45 && handWet[h]) { thrust += clamp(back / 1.5, 0, 1); if (!k.stroke) { k.stroke = 1; snd.paddle(back / 2); buzz1(k, .35, 90); for (let i = 0; i < 5; i++) splash.emit(palm.x, S.pos[1] + .05, palm.z, S.v[0] - S.h[0] * .9 * Math.random(), .6 + Math.random() * 1.3, S.v[2] - S.h[2] * .9 * Math.random() + (Math.random() - .5) * .6, .05, .26, .55, .8, 3); splash.emit(palm.x, S.pos[1] + .30, palm.z, S.v[0] * .5, .1, S.v[2] * .5, .22, .30, .5, .7, 0, .4, 0); } } else if (back < .1) k.stroke = 0;
+    if (!panel.menuOn && S.state !== 'ride' && back > .45 && handWet[h]) { thrust += clamp(back / 1.5, 0, 1); if (!k.stroke) { k.stroke = 1; if(mode!=='wipe' && S.duck<.06) snd.paddle(back / 2,h==='left'?-1:1,true); buzz1(k, .35, 90); for (let i = 0; i < 5; i++) splash.emit(palm.x, S.pos[1] + .05, palm.z, S.v[0] - S.h[0] * .9 * Math.random(), .6 + Math.random() * 1.3, S.v[2] - S.h[2] * .9 * Math.random() + (Math.random() - .5) * .6, .05, .26, .55, .8, 3); splash.emit(palm.x, S.pos[1] + .30, palm.z, S.v[0] * .5, .1, S.v[2] * .5, .22, .30, .5, .7, 0, .4, 0); } } else if (back < .1) k.stroke = 0;
     if (!panel.menuOn && wet && S.state === 'ride') { if(cfg.steer==='blend')wall += .6; if (Math.random() < .8) splash.emit(palm.x, palm.y, palm.z, S.v[0] * .55 + (Math.random() - .5), S.v[1] + Math.random() * 1.6, S.v[2] * .45 + (Math.random() - .5), .06, .34, .55, .9, Math.random() < .6 ? 3 : 2); buzz1(k, .28, 30); }
     if (k.pv.y < -.95 && back < .6 && below < .75) push++;
     const reachFwd = (pos.x - headL.x) * fwd.x + (pos.z - headL.z) * fwd.z;
@@ -254,7 +270,7 @@ function readXR(frame, dt) {
           const pm = handPalm[h], dir = Math.sign(handBack[h]);
           splash.emit(pm.x, S.pos[1] + .04, pm.z, S.v[0] - S.h[0] * dir * .9 + (Math.random() - .5) * .6, .45 + Math.random() * .7, S.v[2] - S.h[2] * dir * .9 + (Math.random() - .5) * .6, .05, .24, .45, .75, 3);
         }
-        if (Math.random() < .35) { snd.paddle(.45); for (const h of ['left', 'right']) if (handCtl[h]) buzz1(handCtl[h], .22, 55); }
+        if (Math.random() < .35) { for (const h of ['left', 'right']) if (handCtl[h]) buzz1(handCtl[h], .22, 55); }
       }
     }
   }
@@ -281,7 +297,7 @@ function recenter() { const e = new THREE.Euler().setFromQuaternion(headQ, 'YXZ'
 let initialSettings;
 function toggleMenu(v=!panel.menuOn) {
   if(v){initialSettings={...cfg};hush();}
-  else if(panel.menuOn&&initialSettings)Object.assign(cfg,initialSettings);
+  else if(panel.menuOn&&initialSettings){Object.assign(cfg,initialSettings);initialSettings=null;buildUI();}
   panel.menu(v,cfg,menuPick);
   for(const o of ctl)o.line.visible=v&&!!o.src;
 }
@@ -290,7 +306,10 @@ function menuPick(k) {
     initialSettings=null;toggleMenu(false);saveCfg();buildUI();
     blink(()=>setup().then(intro),5);return;
   }
-  cycle(k);panel.menu(true,cfg,menuPick);
+  const [key,delta]=k.split(':');
+  if(key in VOLUMES) changeVolume(key,clamp(cfg[key]+Number(delta),0,100));
+  else cycle(k);
+  panel.menu(true,cfg,menuPick);
 }
 
 function cycle(k) {
@@ -493,7 +512,7 @@ function frameStep(dt, frame) {
           3, 9.2, Math.random() * 6.3, .28
         );
       }
-      if (whip > .48 && carveSndT <= 0) { snd.carve(whip); carveSndT = .55; }
+      if (whip > .48 && carveSndT <= 0) { snd.carve(whip,side); carveSndT = .55; }
     }
     // Fine mist from forward rail slicing the wave face at speed
     if (Math.random() < clamp(sp / 15, 0, 1) * dt * 45) { const e = Math.random() < .5 ? 1 : -1, x = .30 + J() * .4; splash.emit(boardRoot.position.x + bX.x * x + bZ.x * .22 * e, boardRoot.position.y + bX.y * x + .02, boardRoot.position.z + bX.z * x + bZ.z * .22 * e, S.v[0] * .72 + bZ.x * e * 1.2, S.v[1] * .6 + .7, S.v[2] * .72 + bZ.z * e * 1.2, .05, .22, .4, .75, 3); }
@@ -517,7 +536,16 @@ function frameStep(dt, frame) {
   ocean.solve(R, eyeW); splash.step(dt); world.step(tm, W, eyeW.x, eyeW.z, !!under);
   { const solid = mode === 'wipe' && wipe.u.uMurk.value > .955; ocean.mesh.visible = !solid; burstSim.mesh.visible = edges.mesh.visible=spray.mesh.visible = !under; } // nothing beyond the foam can be seen, so do not draw it
   // --- sound
-  const w = W.list[hero], bz = clamp(eyeW.z, ...[w.zb - w.dir * w.H, w.zb - w.dir * 90].sort((a, b) => a - b)), bx = w.x + w.H * .8, pw = ss(.42, .75, W.phase(w, bz)) * w.fade; U.uUnder.value = under ? 1 : 0; snd.step({ h: eyeW.toArray(), f: fwdW.toArray(), b: [bx, 1, bz], power: pw, speed: st === 'ride' ? sp : Math.hypot(...S.v), barrel: S.barrel && mode === 'play', under: !!under, H: w.H, wet: st === 'ride' || st === 'prone' ? 1 : .15, spray: st === 'ride' ? (S.sprayPower || 0) : 0 }); const q = Math.hypot(bx - eyeW.x, bz - eyeW.z); if (w.lastP < .3 && pw > .3) snd.thunder(1.25); w.lastP = pw;
+  U.uUnder.value = under ? 1 : 0;
+  if(snd.c) {
+    // The rig carries the wipeout rotation. Include head roll in the listener.
+    const orientation=xr ? lookQ.copy(rig.quaternion).multiply(headQ) : cam.getWorldQuaternion(lookQ);
+    const up=tmp.copy(UP).applyQuaternion(orientation).toArray();
+    fwdW.set(0,0,-1).applyQuaternion(orientation);
+    snd.step({W,S,spot:cfg.spot,h:eyeW.toArray(),f:fwdW.toArray(),up,under:!!under,
+      wipe:mode==='wipe',bank,bow:bowDip,stroke:strokeT,paddle:input.paddle,
+      spinPhase:rider.body.spinPhase,drag:riding?Math.max(input.stall,-input.trim):0});
+  }
   // --- comfort, fade, panel
   vig += ((cfg.comfort && xr && mode === 'wipe' ? .85 * wipe.power : cfg.comfort && xr && st === 'ride' ? clamp(Math.abs(yaw - (vig.y || yaw)) * 0 + (R.lastYaw !== undefined ? Math.abs(yaw - R.lastYaw) / dt * .9 : 0) + Math.max(0, -S.v[1] - 3) * .12, 0, .85) : 0) - vig) * Math.min(1, dt * 5); R.lastYaw = yaw; veilU.f.value = fade.v; veilU.v.value = vig; panel.step(dt, headL, headQ, xr);
 }
@@ -549,15 +577,15 @@ function coach() {
 }
 // ---------- XR session ----------
 let session = null; async function enterVR() {
-  try { snd.start(); session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'layers'] }); } catch (e) { $('#note').textContent = 'The headset refused the session: ' + e.message; return; }
+  try { startSound(); session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'layers'] }); } catch (e) { snd.stop(); $('#note').textContent = 'The headset refused the session: ' + e.message; return; }
   R.xr.setFramebufferScaleFactor(cfg.sharp ? 1.0 : .8); await R.xr.setSession(session); R.xr.setFoveation(.7); try { const r = session.supportedFrameRates; if (r && r.includes(72)) await session.updateTargetFrameRate(72); } catch { }
   pointer.init = false; pointer.st=null;pointer.ref=undefined; perf.n = perf.slow = perf.lvl = 0; thin(0); burstSim.mat.uniforms.uGrow.value = LITE ? 1.5 : 1.25; auto = false; $('#ui').classList.add('off'); await setup(); toggleMenu(false); intro(); session.addEventListener('end', () => { session = null; edges.mesh.geometry.instanceCount=edges.n;spray.mesh.geometry.instanceCount=spray.n;burstSim.mesh.geometry.instanceCount = burstSim.n; burstSim.mat.uniforms.uGrow.value = 1; toMenu(); });
 }
 function toMenu() { auto=true;watching=false;
   document.body.classList.remove('watching');$('#quit').textContent='Leave the water';
-  snd.under(0);snd.c?.suspend();
+  $('#liveSound').hidePopover?.();snd.stop();
    fade.cb=null;fade.to=0; document.body.classList.remove('playing'); $('#ui').classList.remove('off'); toggleMenu(false); hush(); setup(); resize(); } function quit() { if (session) session.end(); else toMenu(); }
-async function playFlat() { snd.start(); auto = false;fade.cb=null;fade.to=0;resize(); saveCfg(); $('#ui').classList.add('off'); document.body.classList.add('playing'); await setup(); intro(); }
+async function playFlat() { startSound(); auto = false;fade.cb=null;fade.to=0;resize(); saveCfg(); $('#ui').classList.add('off'); document.body.classList.add('playing'); await setup(); intro(); }
 // Headset headroom: if frames run long, first blur the periphery more, then lower resolution and thin the spray. One second of misses is enough to act.
 // Rows are lip drops, crest and impact haze, simulated droplets, as fractions of the full counts.
 const LOAD = LITE ? [[.30, .24, .16, .10], [1, .85, .65, .45], [.25, .18, .12, .07]] : [[.54, .45, .3, .18], [1, 1, .7, .45], [.5, .34, .22, .14]];
@@ -570,6 +598,8 @@ function resize() { if (isXR()) return; const w = innerWidth, h = innerHeight; R
 let last = 0; function loop(t, frame) { const dt = clamp((t - last) / 1000, .001, .05); last = t; watch(dt, frame); frameStep(dt, frame); R.render(scene, cam); }
 // ---------- page UI ----------
 function buildUI() {
+  soundControls($('#liveSound'),cfg,changeVolume,'live');
+  soundControls($('#sound'),cfg,changeVolume,'o');
   menu(cfg,(k,v)=>{
     if(cfg[k]===v)return;
     const active=document.activeElement;
@@ -587,10 +617,16 @@ function loadError(e){
   $('#note').textContent='Could not load this break. '+e.message;
 }
 async function boot() {
+  // Adjusting a slider with arrow keys or dismissing the mixer with Esc
+  // should not turn the board or leave the current ride.
+  $('#liveSound').addEventListener('keydown',e=>{
+    if(e.key.startsWith('Arrow')||e.key==='Escape'||e.code==='Space') e.stopPropagation();
+  });
+  const sounds=prepareAudio();
   resize(); const [buf, water, lace, ww, cau, spl, shr, boil, simB, e] = await Promise.all([fetch('assets/wave.bin').then(r => r.arrayBuffer()).then(b => (tick(), b)), tex('water.png'), tex('lace.webp'), tex('whitewater.webp'), tex('caustic.webp'), tex('splash.webp', { clamp: 1 }), tex('shred.webp', { clamp: 1 }), loadBoil(), Promise.all(['splash', 'spray'].map(n => fetch(`assets/${n}.bin`).then(r => r.arrayBuffer()))).then(a => (tick(), a)), loadEnv(BREAKS[cfg.spot].env,BREAKS[cfg.spot].land), loadReef(BREAKS[cfg.spot].floor || cfg.spot), rider.load(tex, cfg.surfer).then(tick),loadRipples(),tex('grove.webp',{srgb:1,an:4}).then(t=>U.tGrove.value=t)]);
-  setTable(buf); [U.tA.value, U.tB.value, U.tC.value] = waveTextures(buf); U.tN.value = water; U.tLace.value = lace; U.tWW.value = ww; U.tCau.value = cau; U.tSplash.value = spl; U.tShred.value = shr; U.tBoil.value = boil; [U.tSim.value, U.tTrk.value] = simTextures(...simB); bodyRoot.add(rider.group, rider.cord, rider.cuff); buildUI(); await setup(); $('#load').classList.add('off'); $('#ui').classList.remove('off');
+  setTable(buf); [U.tA.value, U.tB.value, U.tC.value] = waveTextures(buf); U.tN.value = water; U.tLace.value = lace; U.tWW.value = ww; U.tCau.value = cau; U.tSplash.value = spl; U.tShred.value = shr; U.tBoil.value = boil; [U.tSim.value, U.tTrk.value] = simTextures(...simB); bodyRoot.add(rider.group, rider.cord, rider.cuff); buildUI(); await setup(); audioBank=await sounds; $('#load').classList.add('off'); $('#ui').classList.remove('off');
   const vr = $('#vr'), ok = await navigator.xr?.isSessionSupported?.('immersive-vr').catch(() => false); if (ok) vr.onclick = enterVR; else { vr.disabled = true; $('#note').textContent = 'For VR, open this page in the Meta Quest Browser.'; } $('#watch').onclick=async()=>{
-    watching=true;resize();hush();$('#ui').classList.add('off');
+    startSound();watching=true;resize();hush();$('#ui').classList.add('off');
     document.body.classList.add('watching');$('#quit').textContent='Back to menu';
     await setup();W.list.forEach(w=>w.x+=90-4*W.c);
   };
