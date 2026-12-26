@@ -41,7 +41,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
 const R = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: args.has('test') });
 R.toneMapping = THREE.CustomToneMapping; R.setPixelRatio(Math.min(devicePixelRatio, args.has('test') ? 1 : 1.75)); R.xr.enabled = true; R.xr.setReferenceSpaceType('local-floor'); R.info.autoReset = true;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(78, 1, .06, 6500), rig = new THREE.Group(); rig.add(cam); scene.add(rig);
-const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: { value: null }, tN: { value: null }, tWW: { value: null }, tLace: { value: null }, uBI: { value: new THREE.Matrix4() }, uBD: { value: new THREE.Vector4(.99, .245, 0, 0) }, tReef: { value: null }, tCau: { value: null }, tSky: T, tSplash: { value: null }, tShred: { value: null }, tSim: { value: null }, tTrk: { value: null }, tBoil: { value: null }, tFo: { value: null }, tDi: { value: null }, uFo: { value: new THREE.Vector4(0, 0, 1, 0) }, uW3: { value: [] }, uT: { value: 0 }, uUnder: { value: 0 }, uMurk: { value: 0 }, uW0: { value: [] }, uW1: { value: [] }, uW2: { value: [] }, uReef: { value: new THREE.Vector4() }, uTint: { value: V3(1, 1, 1) }, uSilt: { value: new THREE.Vector4() }, uSiltIn: { value: new THREE.Vector2() }, uFroth: { value: 0 }, uSunDir: { value: V3() }, uSunCol: { value: V3() }, uHor: { value: V3() }, uZen: { value: V3() } };
+const T = { value: null }, U = { tA: { value: null }, tB: { value: null }, tC: { value: null }, tN: { value: null }, tWW: { value: null }, tLace: { value: null }, uBI: { value: new THREE.Matrix4() }, uBD: { value: new THREE.Vector4(.99, .245, 0, 0) }, tReef: { value: null }, tCau: { value: null }, tSky: T, tSplash: { value: null }, tShred: { value: null }, tSim: { value: null }, tTrk: { value: null }, tBoil: { value: null }, tFo: { value: null }, tDi: { value: null }, uFo: { value: new THREE.Vector4(0, 0, 1, 0) }, uW3: { value: [] }, uCoat: { value: [0, 0, 0] }, uT: { value: 0 }, uUnder: { value: 0 }, uMurk: { value: 0 }, uW0: { value: [] }, uW1: { value: [] }, uW2: { value: [] }, uReef: { value: new THREE.Vector4() }, uTint: { value: V3(1, 1, 1) }, uSilt: { value: new THREE.Vector4() }, uSiltIn: { value: new THREE.Vector2() }, uFroth: { value: 0 }, uSunDir: { value: V3() }, uSunCol: { value: V3() }, uHor: { value: V3() }, uZen: { value: V3() } };
 Object.assign(U,{
   uChop:{value:Array.from({length:BANDS},()=>new THREE.Vector4())},
   uWind:{value:new THREE.Vector4()},uWeather:{value:new THREE.Vector4()},uLand:{value:V3()},
@@ -125,7 +125,7 @@ function lineup() { W = new Waves(cfg.spot, cfg.size, cfg.dir, cfg.wind);
   screenInput.reset();wantPop=0;seat=bank=acc=0;
   Object.assign(input,{keepProne:false,paddle:0,lean:0,turn:0,sit:false,duck:false,trim:0,stall:0,crouch:0,hit:false,popup:false}); under = 0; if(auto)W.list.forEach(w=>w.x+=60);
   if(cover()){U.uFo.value.set(0,0,0,0);U.tFo.value=U.tDi.value=null;}
-  if(touch){$('#buttons [data-key=KeyW]').textContent='Paddle';$('#buttons [data-key=KeyC]').textContent='Duck';$('#buttons [data-key=KeyS]').textContent='Tuck';} }
+  if(touch){$('#buttons [data-key=KeyW]').textContent='Paddle';$('#buttons [data-key=KeyC]').textContent='Duck';$('#buttons [data-key=Space]').textContent='Stand';$('#buttons [data-key=KeyS]').textContent='Tuck';} }
 const rigYaw = h => Math.atan2(-h[0], -h[2]); // yaw that points the camera's -Z along h
 let fade = { v: 1, to: 0, cb: null, sp: 1.2 }; const blink = (cb, sp = 5) => { fade.to = 1; fade.cb = cb; fade.sp = sp; };
 const isXR = () => R.xr.isPresenting;
@@ -159,9 +159,10 @@ function onEvent(e) {
   }
   if (k === 'caught' && !auto && !flow.easy) { say('Stand up!', vr ? 'Push up and jump to your feet, or press A' : K('Space', 'Tap Stand'), 1.6); buzz(.8, 120); }
   if (k === 'ride') { flow.easy=false;input.trim=0;input.sit=false;input.duck=false;
-    if(touch){$('#buttons [data-key=KeyW]').textContent='Drive';$('#buttons [data-key=KeyC]').textContent='Stall';}
+    if(touch){$('#buttons [data-key=KeyW]').textContent='Drive';$('#buttons [data-key=KeyC]').textContent='Stall';$('#buttons [data-key=Space]').textContent='Kick out';}
     world.setBreak(W.b,S.wave.dir,cfg.crowd);
-     keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.hit(.8, 900, .5); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (!auto && S.state==='ride'&&!panel.menuOn) say('Find your line', isXR()?'Stick to carve · Trigger to tuck · Grip to stall':K('A / D carve & throw tail · W drives · S pumps · C stalls','Slide to carve · Hold Tuck to pump'),2.6); }, 1100); } }
+     keys.KeyW = keys.ArrowUp = 0; /* paddling must not carry over into driving */ snd.hit(.8, 900, .5); if (!auto) hush(); pointer.cx = pointer.hx; pointer.cz = pointer.hz; if (!auto && !coached) { coached = true; setTimeout(() => { if (!auto && S.state==='ride'&&!panel.menuOn) say('Find your line', isXR()?'Stick to carve · Trigger to tuck · Grip to stall · A kicks out':K('A / D carve & throw tail · W drives · S pumps · C stalls · Space kicks out','Slide to carve · Hold Tuck to pump · Stand kicks out'),2.6); }, 1100); } }
+  if (k === 'kick' && !auto) { buzz(.4, 120); say('Kicking out', S.barrel ? 'As soon as you see daylight' : 'Up and over the shoulder', 1.8); }
   if (k === 'move') { snd.carve(.85); buzz(.45, 95); if (!auto) say(a, a2 || '', 1.8); }
   if (k === 'barrel' && !auto) buzz(.5, 300);
   if (k === 'exit') { snd.spit(); buzz(1, 350); if (!auto) say('Spat out', `${a} seconds in the barrel`, 2.4); }
@@ -179,7 +180,7 @@ function onEvent(e) {
   }
   if (k === 'done') { S.set('out'); flow.t = 0; flow.phase = 'glide'; mode = 'out'; W.shelter(Math.max(CALM, S.pos[0]), S.wave); result(true); }
 }
-function result(made) { const r = S.ride; if (auto || !r) return; const sc = Math.round(r.score * (made ? 1 : .6)), km = Math.round(r.top * 3.6), rec = r.barrel > stats.barrel && r.barrel > .5; stats.rides++; stats.barrel = Math.max(stats.barrel, r.barrel); stats.speed = Math.max(stats.speed, km); stats.score = Math.max(stats.score, sc); try { localStorage.setItem('surf-breaks-best', JSON.stringify(stats)); } catch { } const mvTxt = r.moves?.length ? `${r.moves.join(' · ')} · ` : ''; flow.res = [made ? (rec ? 'Longest barrel yet' : r.barrel > 6 ? 'Wave of the day' : 'Made it') : 'Held down', [[r.H.toFixed(1) + ' m', 'face'], [r.barrel.toFixed(1) + ' s', 'barrel'], [km + ' km/h', 'top speed'], [String(sc), 'score']], made ? `${mvTxt}Best barrel ${stats.barrel.toFixed(1)} s · best score ${stats.score}` : flow.why]; flow.shown = false; }
+function result(made) { const r = S.ride; if (auto || !r) return; const sc = Math.round(r.score * (made ? 1 : .6)), km = Math.round(r.top * 3.6), rec = r.barrel > stats.barrel && r.barrel > .5; stats.rides++; stats.barrel = Math.max(stats.barrel, r.barrel); stats.speed = Math.max(stats.speed, km); stats.score = Math.max(stats.score, sc); try { localStorage.setItem('surf-breaks-best', JSON.stringify(stats)); } catch { } const mvTxt = r.moves?.length ? `${r.moves.join(' · ')} · ` : ''; flow.res = [made ? (rec ? 'Longest barrel yet' : r.barrel > 6 ? 'Wave of the day' : r.over ? 'Kicked out' : 'Made it') : 'Held down', [[r.H.toFixed(1) + ' m', 'face'], [r.barrel.toFixed(1) + ' s', 'barrel'], [km + ' km/h', 'top speed'], [String(sc), 'score']], made ? `${mvTxt}Best barrel ${stats.barrel.toFixed(1)} s · best score ${stats.score}` : flow.why]; flow.shown = false; }
 function showResult() { const [name, rows, note] = flow.res, h = name === 'Held down' && flow.up ? `Held down ${Math.round(flow.up)} s` : name, foot = cfg.tips ? note : ''; const tip = cfg.tips && mode === 'out' && S.pos[0] > CALM ? isXR() ? 'Pull a stick back to stay inside · Paddle to go back out' : K('S stays inside · W paddles back out', 'Stay rests here · Paddle goes back out') : ''; panel.result(h, rows, foot, tip); const e = $('#say'); e.innerHTML = ''; const b = document.createElement('b'); b.textContent = h; const s = document.createElement('span'); s.textContent = rows.map(r => r[0] + ' ' + r[1]).join('  ·  ') + (foot ? '\n' + foot : '') + (tip ? '\n' + tip : ''); e.append(b, s); e.classList.add('on'); msg = { t: 99 }; flow.shown = true; }
 // The ride is over: loose arms, a squat, then sit astride. After a rest the surfer paddles back out alone, unless told to stay.
 const CALM = 100, GLIDE = 1.5, SQUAT = .8, SETTLE = .9; // closer to the reef than CALM metres, waves still arrive with size
@@ -193,7 +194,7 @@ function wind(dt) {
     const wv = S.v; for (let i = 0; i < 3; i++) wv[i] *= Math.exp(-dt * .55); S.X += wv[0] * dt * .8; S.z += wv[2] * dt;
     const a = S.s = W.at(S.X, S.z); S.pos = a.P.slice(); S.N = a.N;
     if (t > GLIDE + SQUAT) { S.set('sit'); Object.assign(S, { wave: null, caught: false, barrel: false, spin: 0, duck: 0, duckT: 0, effort: 0, ashore: true }); flow.phase = 'sit'; flow.sat = t;
-      if (touch) { $('#buttons [data-key=KeyW]').textContent = 'Paddle'; $('#buttons [data-key=KeyS]').textContent = 'Stay'; } }
+      if (touch) { $('#buttons [data-key=KeyW]').textContent = 'Paddle'; $('#buttons [data-key=Space]').textContent = 'Stand'; $('#buttons [data-key=KeyS]').textContent = 'Stay'; } }
     return;
   }
   if (flow.phase === 'sit') {
@@ -332,7 +333,7 @@ function frameStep(dt, frame) {
   tm += dt; const xr = isXR(); fade.v = clamp(fade.v + Math.sign(fade.to - fade.v) * dt * fade.sp, 0, 1); if (fade.v >= 1 && fade.to === 1) { fade.to = 0; const c = fade.cb; fade.cb = null; c?.(); } if (msg && (msg.t -= dt) < 0) hush();
   if(cover()){showBreak(dt);return;}
   boardRoot.visible=bodyRoot.visible=splash.mesh.visible=true;
-  if (auto) autopilot(); else if (xr && frame) readXR(frame, dt); else if (!xr) screenInput.read(dt,input,S); if (!auto) { input.popup = wantPop > 0 && S.state === 'prone'; wantPop -= dt; } const paused = panel.menuOn && xr; if (paused) {input.paddle=0;wantPop=0;panel.step(dt,headL,headQ,true);return;}
+  if (auto) autopilot(); else if (xr && frame) readXR(frame, dt); else if (!xr) screenInput.read(dt,input,S); if (!auto) { input.popup = wantPop > 0 && S.state === 'prone'; input.kick = wantPop > 0 && S.state === 'ride'; wantPop -= dt; } const paused = panel.menuOn && xr; if (paused) {input.paddle=0;wantPop=0;panel.step(dt,headL,headQ,true);return;}
   if(flow.easy&&mode==='play'){
     input.paddle=.85;input.turn=0;input.sit=false;input.duck=false;input.popup=S.state==='prone'&&S.caught;
   }
@@ -523,7 +524,7 @@ function frameStep(dt, frame) {
   vig += ((cfg.comfort && xr && mode === 'wipe' ? .85 * wipe.power : cfg.comfort && xr && st === 'ride' ? clamp(Math.abs(yaw - (vig.y || yaw)) * 0 + (R.lastYaw !== undefined ? Math.abs(yaw - R.lastYaw) / dt * .9 : 0) + Math.max(0, -S.v[1] - 3) * .12, 0, .85) : 0) - vig) * Math.min(1, dt * 5); R.lastYaw = yaw; veilU.f.value = fade.v; veilU.v.value = vig; panel.step(dt, headL, headQ, xr);
 }
 function push() { // hand the wave field to the GPU
-  U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / w.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, w.z0, W.b.wedge || 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); edges.mat.uniforms.uHero.value = spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
+  U.uT.value = W.t; let best = -1; W.list.forEach((w, i) => { U.uW0.value[i].set(w.x, w.zb, w.H, w.dir); U.uW1.value[i].set(w.S, w.hollow, w.zEnd, w.seed); U.uW2.value[i].set(w.fade, w.vp, W.c, w.spit); U.uCoat.value[i] = W.coat(w); U.uW3.value[i].set(Math.sqrt(9.81 * w.H) / w.vp, W.t * Math.sqrt(9.81 / w.H) + w.seed, w.z0, W.b.wedge || 0); const q = (S.wave === w && S.state === 'ride' ? 9 : 0) + w.S * w.fade - Math.abs(w.x - S.pos[0]) * .004; if (q > best) { best = q; hero = i; } }); edges.mat.uniforms.uHero.value = spray.mat.uniforms.uHero.value = burstSim.mat.uniforms.uHero.value = hero; ocean.layout(S.pos[0], S.pos[2], W);
 }
 function coach() {
   const w = W.list.filter(w => w.x < S.pos[0] + w.H).sort((a, b) => b.x - a.x)[0];

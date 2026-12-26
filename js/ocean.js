@@ -62,7 +62,7 @@ void main(){
   if(tip>.01){float n=(textureLod(tWW,vec2(z/3.1+uT*.05,uT*.13),2.).b-.5)*fits(1.6),m=(textureLod(tWW,vec2(z/.9,uT*.21),1.).b-.5)*fits(.7);P+=vec3(.75,-.66,0.)*(n*.24+m*.10)*H*tip*(.42+.29*uWind.z);
     P+=vec3(.69,-.85,0.)*ligament(z,uT,H)*fits(.16*H)*H*tip*.5; // the rest of the raggedness is drops (spray.js); as solid sheet it reads as saw teeth
     P+=s.N*H*tip*(.009+.024*s.strain)*sin(z*7.6+uT*5.4+s.xi*71.)*fits(.83);
-    s.foam=max(s.foam,tip*(.88+1.24*m+.84*n));}
+    s.foam=max(s.foam,tip*(.88+1.24*m+.84*n)*mix(.30,1.,coat(w,z)));}
   float hl=ss(-.42,-.2,s.xi)*ss(.0,-.16,s.xi)*ss(.44,.5,s.p)*ss(.8,.6,s.p)*s.hs; if(hl>.01)P+=s.N*(textureLod(tWW,vec2(s.tex*.09,z/2.6),2.).b-.5)*.07*fits(1.4)*H*hl;
   if(uBD.z>.5&&D<6.){vec3 b=hullPt(P);if(b.y<.6){float e=max(abs(b.x)-uBD.x,abs(b.z)-railAt(b.x)),m=ss(.17,-.03,e);
     vec3 up=vec3(uBI[0][1],uBI[1][1],uBI[2][1]);
@@ -89,13 +89,13 @@ ${BATHY}
 varying vec4 vM,vE;
 #endif
 uniform highp sampler2D tS0,tS1,tS2,tS3;
-varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt;
+varying vec3 vP,vN,vT,vTube; varying vec3 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt;
 void main(){
   ivec2 q=ivec2(position.xy+.5); vec4 a=texelFetch(tS0,q,0),b=texelFetch(tS1,q,0),c=texelFetch(tS2,q,0),d=texelFetch(tS3,q,0);
   float X=gX(q.x),z=gZ(q.y),H; int w=int(a.w); H=uW0[w].z; vP=a.xyz;
   vSilt=silt(vP.xz);
   vN=vec3(b.x,1.-abs(b.x)-abs(b.y),b.y); if(vN.y<0.)vN.xz=(1.-abs(vN.zx))*vec2(vN.x<0.?-1.:1.,vN.z<0.?-1.:1.); vN=normalize(vN);
-  vT=vec3(c.xy,0.); vFold=vec2(floor(b.w)/255.,fract(b.w)/.99);
+  vT=vec3(c.xy,0.); vFold=vec3(floor(b.w)/255.,fract(b.w)/.99,lipFoam(w,z,c.z,d.z));
   // Local transverse coordinates and distance down the tube to daylight, in wave heights.
   vTube=vec3((vP.x-uW0[w].x-wobv(w,z))/H,vP.y/H,-(z-uW0[w].y)*uW0[w].w/H-lag(w,z,uT));
   vA=vec4(c.zw,b.z,d.x).xzyw; vB=vec4(d.y,z,d.zw); vC=vec4(fract(a.w)/.99,uW0[w].w,X,uW0[w].x*.8);
@@ -179,7 +179,7 @@ vec4 swell(vec2 q,float t){
 }
 uniform vec4 uWind;uniform float uPeak,uRailSide;uniform vec3 uLand;uniform sampler2D tMountain;
 uniform sampler2D tFo,tDi; uniform vec4 uFo; uniform float uT,uUnder,uMurk; uniform vec3 uTint; uniform sampler2D tN,tWW,tLace,tReef,tCau;
-varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt; uniform vec4 uSilt;
+varying vec3 vP,vN,vT,vTube; varying vec3 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt; uniform vec4 uSilt;
 vec4 boil(vec2 q,float l,vec2 dx,vec2 dy){l=mod(l,32.);float a=floor(l);return mix(textureGrad(tBoil,vec3(q,a),dx,dy),textureGrad(tBoil,vec3(q,mod(a+1.,32.)),dx,dy),l-a);}
 ${ABYSS}${FOAMLIGHT}void main(){
   vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT); vec3 B=cross(T,N0);
@@ -235,12 +235,12 @@ ${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
   vec3 plume=texture2D(tLace,(uv+.17*longR.xy)*vec2(.71,1.64)).rgb;
   float sprayLine=ss(.14,.77,aerate+.35*rim)*ss(.36,.77,plume.g+.57*focus);
   float lace=ss(.4,.77,la.g*.42+lb.r*.58+focus*.55);
-  cov=max(cov*(1.-.31*rim),rim*(.51+.50*lace)+sprayLine*.39*mix(.45,1.,live));
+  cov=max(cov*(1.-.31*rim),(rim*(.51+.50*lace)+sprayLine*.39*mix(.45,1.,live))*mix(.45,1.,vFold.z));
   cov=max(cov,ss(.20,.55,focus+.21*(lb.g-.5))*pitch*.56*live);
   float froth=ss(.1,.55,p)*ss(.65,.48,p)*ss(.2,-.13,xi)*ss(-.68,-.23,xi);
   cov=max(cov,froth*(.22+.30*rough)*ss(.27,.74,stk)*mix(.3,1.,live));
   float streak=ss(.49,.95,stk*.72+lb.g*.28);
-  float drawn=mix(.12,1.,live); cov=max(cov,streak*wall*ss(.5,.66,p)*.54*drawn); cov=max(cov,mix(vC.x*(.70+.35*(n1.z-.5)),F.r*.98,fe)); cov=max(cov,wall*ss(.55,1.,stk*.7+la.b*.12+lb.g*.25)*.36*ss(.3,.5,p)*drawn); cov=max(cov,curt*(.26+.56*stk+.30*lace)); cov=max(cov,wash*(.45+.4*lb.g));
+  float drawn=mix(.12,1.,live); cov=max(cov,streak*wall*ss(.5,.66,p)*.54*drawn); cov=max(cov,mix(vC.x*(.70+.35*(n1.z-.5)),F.r*.98,fe)*mix(.35,1.,vFold.z)); cov=max(cov,wall*ss(.55,1.,stk*.7+la.b*.12+lb.g*.25)*.36*ss(.3,.5,p)*drawn); cov=max(cov,curt*(.26+.56*stk+.30*lace)*vFold.z); cov=max(cov,wash*(.45+.4*lb.g));
   if(dB<14.&&live>.02)cov=max(cov,live*.30*ss(.42,.85,textureLod(tLace,uv/67.,2.).r)*ss(14.,5.,dB)*(1.-ss(.2,.36,p)));
   float churn=max(F.b,ss(.62,.80,p)*vB.w*ss(.4,.9,vA.y)),milk=sat(max(F.g,vA.y*vB.w));
   float body=ss(.60,.97,cov),web=la.r*.60+lb.g*.40,foam=0.,ca=1.; vec3 fc=vec3(0.),Hh=normalize(V+uSunDir);
@@ -338,7 +338,7 @@ ${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
     col+=tube*pow(sat(-V.z*vC.y),9.)*ss(.4,7.,D)*(.16*amb+.09*uSunCol);
     float a=clamp(.018+rough*.021+D*.00085,.022,.26);{vec3 nx=dFdx(N),ny=dFdy(N);a=min(sqrt(a*a+min(.35*(dot(nx,nx)+dot(ny,ny)),.05)),.3);} float a2=a*a,nh=sat(dot(N,Hh)),q=nh*nh*(a2-1.)+1.; col+=uSunCol*min(a2/(PI*q*q)*(.02+.98*pow(1.-sat(dot(V,Hh)),5.))*.35,9.)*ss(.25,.8,ao)*step(0.,dot(N0,uSunDir)+.25)*shade;
     col=mix(col,max(fc+sss*.42*(1.-body*.6),col*.47),foam);
-    col=mix(col,white*(.29+.36*lace),sat(.40*rim*lace+.70*sprayLine));
+    col=mix(col,white*(.29+.36*lace),sat(.40*rim*lace+.70*sprayLine)*mix(.4,1.,vFold.z));
     float haze=ss(2.,30.,D)*wall*ss(.45,.67,p);
     col=mix(col,amb*vec3(.20,.48,.51),.17*haze);
   } else {
@@ -357,7 +357,7 @@ ${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
 const FS_LITE = `${COMMON}${HULL}
 uniform highp sampler2DArray tRipple,tBoil; uniform samplerCube tEnv; uniform vec4 uWind,uFo; uniform float uRailSide,uT,uUnder,uMurk;
 uniform vec3 uTint,uSunDir,uSunCol,uHor,uZen; uniform sampler2D tFo,tDi,tN,tWW,tLace,tReef,tCau;
-varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB,vC,vM,vE; varying float vSilt; uniform vec4 uSilt;
+varying vec3 vP,vN,vT,vTube; varying vec3 vFold; varying vec4 vA,vB,vC,vM,vE; varying float vSilt; uniform vec4 uSilt;
 ${ABYSS}${FOAMLIGHT}void main(){
   vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT),B=cross(T,N0),amb=mix(uHor,uZen,.55);
   float p=vA.x,ao=vA.z,xi=vB.z,wall=vM.x,curt=vM.y,tube=vM.z,rim=vM.w,pitch=max(wall,curt),dB=vE.x; vec2 uv=vB.xy,uF=dFdx(vB.xy),uG=dFdy(vB.xy),uH=dFdx(vC.zz),uI=dFdy(vC.zz); ${BACKUV} if(uv.x==vC.z){uF.x=uH.x;uG.x=uI.x;}
@@ -379,10 +379,10 @@ ${CONTACT}
   vec3 la=(xi<-.5&&xi>-1.4?textureGrad(tLace,ua/8.,uF/8.,uG/8.).rgb*g1+textureGrad(tLace,ub/8.,uF/8.,uG/8.).rgb*g2:texture2D(tLace,ua/8.).rgb*g1+texture2D(tLace,ub/8.).rgb*g2)*gk+.5-.5*gk; float stk=texture2D(tLace,uv*vec2(.040,.30)).r;
   float drawn=mix(.12,1.,live),lace=ss(.4,.77,la.g*.5+la.r*.5+focus*.55),cov=vA.y*vB.w;
   float torn=ss(.14,.77,vFold.x*(.37+.63*vFold.y)*sat(vB.w)+.35*rim)*ss(.36,.77,stk+.57*focus);
-  cov=max(cov*(1.-.31*rim),rim*(.51+.50*lace)+torn*.39*mix(.45,1.,live));
+  cov=max(cov*(1.-.31*rim),(rim*(.51+.50*lace)+torn*.39*mix(.45,1.,live))*mix(.45,1.,vFold.z));
   cov=max(cov,max(ss(.20,.55,focus+.21*(la.b-.5))*pitch*.56*live,vE.z*(.22+.30*rough)*ss(.27,.74,stk)*mix(.3,1.,live)));
-  cov=max(cov,max(mix(vC.x*(.70+.35*(n1.z-.5)),F.r*.98,fe),wall*ss(.55,1.,stk*.7+la.b*.36)*.36*drawn));
-  cov=max(cov,max(curt*(.26+.56*stk+.30*lace),wash*(.45+.4*la.g)));
+  cov=max(cov,max(mix(vC.x*(.70+.35*(n1.z-.5)),F.r*.98,fe)*mix(.35,1.,vFold.z),wall*ss(.55,1.,stk*.7+la.b*.36)*.36*drawn));
+  cov=max(cov,max(curt*(.26+.56*stk+.30*lace)*vFold.z,wash*(.45+.4*la.g)));
   float body=ss(.60,.97,cov),foam=0.; vec3 fc=vec3(0.),Hh=normalize(V+uSunDir);
   if(cov>.03){
     float churn=sat(max(F.b,vE.y)),mv=step(.5,vE.y+(la.g-.5)*.5); vec3 w3p=vec3(vP.x-vC.w,vP.y,vP.z),an=abs(N0),px=dFdx(vP),py=dFdy(vP);
@@ -433,7 +433,7 @@ ${CONTACT}
     // sun glitter, widened where the normal changes faster than the pixels can follow
     float a=clamp(.018+rough*.021+D*.00085,.022,.26); vec3 nx=dFdx(N),ny=dFdy(N); float a2=min(a*a+min(.35*(dot(nx,nx)+dot(ny,ny)),.05),.09),nh=sat(dot(N,Hh)),qq=nh*nh*(a2-1.)+1.,vh=1.-sat(dot(V,Hh));
     col+=uSunCol*min(a2/(PI*qq*qq)*(.02+.98*vh*vh*vh*vh*vh)*.35,9.)*ss(.25,.8,ao)*step(0.,dot(N0,uSunDir)+.25)*shade;
-    col=mix(col,max(fc+sss*.42*(1.-body*.6),col*.47),foam); col=mix(col,(amb*.73+uSunCol*.68)*(.29+.36*lace),sat(.40*rim*lace+.70*torn*ss(.36,.77,la.g)));
+    col=mix(col,max(fc+sss*.42*(1.-body*.6),col*.47),foam); col=mix(col,(amb*.73+uSunCol*.68)*(.29+.36*lace),sat(.40*rim*lace+.70*torn*ss(.36,.77,la.g))*mix(.4,1.,vFold.z));
     col=mix(col,amb*vec3(.20,.48,.51),.17*ss(2.,30.,D)*wall*ss(.45,.67,p));
   } else { // looking up from below
     vec3 n=-normalize(mix(N0,N,.45)),Rf=refract(-V,n,1.333),teal=mix(vec3(.02,.20,.24)*uTint,uSilt.rgb*1.6,uSilt.w)*(uSunCol*.3+amb); float in2=dot(Rf,Rf),k=ss(.0,.30,dot(Rf,N0))*step(.001,in2);

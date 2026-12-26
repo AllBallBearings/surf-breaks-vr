@@ -20,8 +20,8 @@ vec3 churn(vec2 q){int w=nearW(q.x);float H=uW0[w].z,xi=(q.x-uW0[w].x-wobv(w,q.y
   vec4 sheet=mix(textureLod(tC,tuv(xi,p,1.),0.),textureLod(tC,tuv(xi,p,0.),0.),uW1[w].y);
   // The outer fold stretches and sheds air before the impact. Inject bubbles
   // there and let the existing velocity projection spread them down the face.
-  float tear=sheet.z*(.30+.70*sheet.w)*ss(.33,.49,p)*ss(.1,.54,hs);
-  float f=sheet.y;
+  float tear=sheet.z*(.30+.70*sheet.w)*ss(.33,.49,p)*ss(.1,.54,hs)*mix(.15,1.,coat(w,q.y));
+  float f=sheet.y*lipFoam(w,q.y,p,xi);
   float en=ss(.56,.64,p)*ss(-1.1,-.2,xi)*ss(2.1,1.35,xi)*ss(.15,.5,hs); return vec3(max(tear*.69,en*(.45+.55*ss(.2,.8,f))),max(.73*tear,f*ss(.0,.3,hs)*ss(.5,.62,p)),xi);}`;
 // How the wave itself moves the water, with the same flow the surfer feels in sim.js: drawn back into the trough, up the face and over.
 // Grid labels do not follow the water, so foam left on a label slides over the sea like a sheet of glass. x = speed through the labels, y = through the lace's coordinate.

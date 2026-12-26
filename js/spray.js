@@ -107,7 +107,7 @@ export class LipSpray {
         float gain=uW1[w].x*(1.-.62*ss(-15.,40.,z*dir-uW1[w].z));
         float h=hsv(w,z);
         float p=P0(eta+lag(w,z,birth))*gain;
-        float source=ss(.436,.49,p)*ss(.28,.65,h);
+        float source=ss(.436,.49,p)*ss(.28,.65,h);if(!splash)source*=mix(.5,1.,coat(w,z));
         if(source<.01)return;
         vec3 x,vel;
         float spread=r.y-.5;

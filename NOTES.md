@@ -151,3 +151,10 @@ Chosen target: the best picture that still runs on a Quest 2, so nothing here ne
 - Cost, in a software renderer on the headset path: drawing is level with the build before, within noise of about 10-20%, and the foam step is about 10% dearer. When comparing two builds, swap the order: whichever page is measured second reads slower.
 - Not done: a finer splash bake (`tools/bake-fluid.c`). The lip's edge is still a solid sheet and still looks a little toothed, and a pale wedge shows where the tube closes.
 - **Not yet tried on a headset:** frame rate, and how the moving foam feels.
+
+## Leaving early, and lips that differ
+
+- **Kick-out.** Stand pressed again while riding (Space, A or X), or a full lean up the face held for .9 s, takes the board up and over the shoulder (`R.kick` in `Surfer.step()`). The lip holds back while you go, less so on Raw. In the barrel it waits for daylight, and a hard lean to the beach calls it off. The ride counts as made.
+- `tools/test-kickout.mjs` runs 600 of them. The button works every time. The held lean can still put you into a lip that is already throwing, nearly always at Teahupo'o and Pipeline.
+- **Foam on the lip.** `Waves.coat()` gives each wave an amount from 0 (glass) to 1 (coated, as every wave used to be). The first wave after a lull and the bigger ones that break further out are cleaner; later waves in a set, rough wind, low tide and running in over old foam add to it. `coat()` in `glsl.js` breaks it into patches along the crest. It is for drawing only and does not touch the ride.
+- The tide is a 12.42-hour cycle taken from the clock, not the real tide at each place, and changes nothing but this foam.

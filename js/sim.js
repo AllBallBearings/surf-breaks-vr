@@ -31,14 +31,16 @@ export class Waves {
     this.hollow = clamp(BREAKS[key].hollow + this.wind.lift, .08, 1);
     const b = this.b = BREAKS[key]; this.H = b.sizes[size]; this.t = 0;
     this.dir = dirPref === 'left' ? -1 : dirPref === 'right' ? 1 : b.dir; this.both = dirPref === 'natural' && b.both;
-    this.c = Math.sqrt(G * 1.75 * this.H) * .98; this.zEnd = 150; this.xEnd = 190 * clamp(Math.sqrt(this.H / 9), 1, 1.2); /* where the reef shelf ends and the wave starts to die; faster giants run further in */ this.list = []; this.spacing = Math.max(140, this.H * 13.5);
+    this.tide = Date.now() / 44712e3 * 6.28318; /* 12.42 hours from high water to high water; it only changes how foamy the lips look */ this.c = Math.sqrt(G * 1.75 * this.H) * .98; this.zEnd = 150; this.xEnd = 190 * clamp(Math.sqrt(this.H / 9), 1, 1.2); /* where the reef shelf ends and the wave starts to die; faster giants run further in */ this.list = []; this.spacing = Math.max(140, this.H * 13.5);
     const x0 = Math.min(-150, -this.c * 13.2);
     for (let i = 0; i < NW; i++) this.list.push(this.make(x0 - i * this.spacing, i));
     this.n = NW;
   }
   make(x, i) {
     const b = this.b, H = this.H * (.92 + .16 * Math.random());
-    return { x, H, setPeak: H / this.H - 1, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .42, fade: 0, hollow: this.hollow, seed: Math.random() * 40, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.4, locked: false, id: i, zEnd: this.zEnd, spit: 99, z0: 0, xe: this.calmX || this.xEnd };
+    // How much old foam this wave drags up into its lip. The first wave after a lull finds clean water, and a bigger one breaks out past what the others left.
+    const seed = Math.random() * 40, nth = i % 3, coat = .10 + .24 * nth - 2.2 * (H / this.H - 1) - .16 * Math.sin(this.tide + this.t / 7116) + .22 * this.wind.rough + .3 * ((b.churn || 1) - 1) + .5 * (seed * 7.13 % 1 - .5);
+    return { coat, x, H, setPeak: H / this.H - 1, dir: this.both ? (Math.random() < .5 ? -1 : 1) : this.dir, zb: 0, S: .42, fade: 0, hollow: this.hollow, seed, vp: b.vp * Math.sqrt(H / b.sizes[1]) * .5 + b.vp * .5, zt: 1.4, locked: false, id: i, zEnd: this.zEnd, spit: 99, z0: 0, xe: this.calmX || this.xEnd };
   }
   step(dt, sx, sz, ready, charging = false) {
     this.t += dt; let minx = 0;
@@ -57,6 +59,8 @@ export class Waves {
     }
     for (const w of this.list) if (w.x > this.xEnd * 1.58) { this.n++; const lull = this.n % 3 === 0 ? this.spacing * .8 : 0; Object.assign(w, this.make(Math.min(minx - this.spacing, -560) - lull, this.n)); minx = w.x; }
   }
+  // 0 = clean, glassy lip, 1 = coated. It picks up more as the wave runs in over water where others have already broken. Drawing only.
+  coat(w) { return clamp(w.coat + .38 * ss(10, 130, w.x), 0, 1); }
   // Someone is sitting inside. Waves still behind them run out of size before they get there.
   shelter(x, ridden) { this.calmX = x * .56; for (const w of this.list) if (w !== ridden) w.xe = Math.min(w.xe, this.calmX); }
   nearest(x) { let b = this.list[0], d = 1e9; for (const w of this.list) { const q = Math.abs(x - w.x); if (q < d) { d = q; b = w; } } return b; }
@@ -202,7 +206,7 @@ export class Surfer {
       const face = onWave && s.xi > -.25 && s.xi < .58 && s.TX[1] < -.2; this.onFace = face;
       if (face && facingShore && this.effort > .12) { const a = (c - this.v[0]) * (this.level === 2 ? 1.1 : 3.0) * ss(.12, .4, this.effort) * ss(.57, .3, s.xi); this.v[0] += a * dt; if (!this.caught && this.v[0] > c * .55) { this.caught = true; ev.push('caught'); } }
       if (!face && !onWave) this.caught = false;
-      if (inp.popup && !ducking) { if (this.caught || (face && facingShore && this.v[0] > c * .4)) { this.set('ride'); this.wave = w; w.locked = true; this.ride = { t: 0, barrel: 0, top: 0, score: 0, turns: 0, sec: 0, deep: 0, H: w.H, cur: 0, moves: [], didBT: false }; ev.push('ride'); } else ev.push('early'); }
+      if (inp.popup && !ducking) { if (this.caught || (face && facingShore && this.v[0] > c * .4)) { this.set('ride'); this.wave = w; w.locked = true; this.ride = { t: 0, barrel: 0, top: 0, score: 0, turns: 0, sec: 0, deep: 0, H: w.H, cur: 0, moves: [], didBT: false, up: 0, kick: 0 }; ev.push('ride'); } else ev.push('early'); }
       if (this.caught && s.p > .5 && s.xi < .16) { ev.push('wipe:Over the falls. Pop up sooner.'); }
       if (this.caught && s.xi < -.5) { this.caught = false; ev.push('missed'); }
       // --- Paddling over a wave vs duck-diving: real risk of getting pitched over the falls or blasted by the lip!
@@ -248,9 +252,16 @@ export class Surfer {
       w.vp += (mix(W.b.vp, want, this.assist) - w.vp) * Math.min(1, dt * 2.2);
       kf = mix(.030, .024, inp.crouch) + brake * .12 - drive * .010; kl = 1.1;
       if (auto && inp.hit) w.vp = Math.min(w.vp, W.b.vp * .1); // guided: the curtain hesitates rather than guillotining you
-      if (auto && s.p > .38 && w.hollow > .5 && s.xi < .25) { this.v[0] += (.25 - s.xi) * H * 12 * dt; if (!this.level) this.X += (.25 - s.xi) * H * dt * 3.5; }
+      if (auto && !(R.kick && s.p < .48) && s.p > .38 && w.hollow > .5 && s.xi < .25) { this.v[0] += (.25 - s.xi) * H * 12 * dt; if (!this.level) this.X += (.25 - s.xi) * H * dt * 3.5; }
       // --- rails. A held lean carves for as long as you hold it; let go and the board settles back onto a trim line
       let down = -dir * this.lean; const edge = s.p > (auto ? .37 : .44) && w.hollow > .5, near = ss(edge ? .37 : .02, edge ? .20 : -.22, s.xi); if (auto) down = Math.max(down, -1 + 1.9 * near); // guided: never up into the falls
+      // Kicking out: asked for, or a full lean up the face held long enough to mean it. In the barrel it waits for daylight. A hard lean to the beach calls it off.
+      R.up = dir * lin > .9 && s.xi < .85 && h[2] * dir > .35 && !(this.cut > .15) ? R.up + dt * (this.barrel ? .55 : 1) : 0; // not while still coming round from a cutback
+      if (!R.kick && R.t > 1.2 && (inp.kick || R.up > .9)) { R.kick = R.t; ev.push('kick'); }
+      if (R.kick || R.up > .35 && auto) down = s.p > .47 ? Math.max(down, .1) : down; // under a throwing lip, stay low until it has been outrun
+      if (R.kick && -dir * lin > .6 && s.xi > .15) R.kick = R.up = 0;
+      const climb = R.kick && !this.barrel ? ss(.50, .45, s.p) : 0; // clear of the lip first, then up and over
+      if (R.kick || R.up > .35) w.vp = Math.min(w.vp, W.b.vp * [.1, .2, .45][this.level]);
       const W1 = ss(.06, .55, Math.abs(down)), tz = nrm(s.TZ), q = Math.max(3, -dot(tx, [u[0] - c, u[1], 0]));
       const low = mix(.12, .06, ss(.7, 1, w.hollow)) * ss(9, 17, H) * (1 - ss(0, .5, down)); // on a giant you ride near the bottom, with the whole wall standing over you. A turn down the face starts from higher up, or it runs out onto the flat. Slabs are steep so low down that half of this is the limit
       const xt = clamp(mix(mix(.40 + low, Math.max(.58, .40 + low), ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, brake * .3) + down * .46 + drive * .10, edge ? .20 : -.12, .98);
@@ -259,7 +270,8 @@ export class Surfer {
       // lean picks an angle on the wave: down points you at the beach, up points you at the lip. Keep the down lean on where the shoulder is open
       // and the turn carries on past the beach until you face the whitewater: a cutback. It closes off as the pocket comes near, so you come off the foam.
       const cutting = down > .55 && R.t > 1.6 && !this.barrel; this.cut = (this.cut || 0) + ((cutting ? 1 : 0) - (this.cut || 0)) * Math.min(1, dt * (cutting ? 2.4 : 4)); const room = ss(.51, .41, s.p);
-      const open = ss(.40, .22, s.p), swing = down > 0 ? Math.max(.25, 1.34 - Math.acos(clamp(dot(trimH, line), -1, 1))) + 1.8 * this.cut * room / Math.max(down, .6) : 1.05 + .75 * open, side1 = dot(cross(line, tx), N) > 0 ? 1 : -1, hd = rot(trimH, N, side1 * down * swing * (this.level === 2 ? 1.15 : 1));
+      const open = ss(.40, .22, s.p), swing = down > 0 ? Math.max(.25, 1.34 - Math.acos(clamp(dot(trimH, line), -1, 1))) + 1.8 * this.cut * room / Math.max(down, .6) : 1.05 + .75 * open, side1 = dot(cross(line, tx), N) > 0 ? 1 : -1; let hd = rot(trimH, N, side1 * down * swing * (this.level === 2 ? 1.15 : 1));
+      if (climb > 0) { const o = nrm([line[0] * .75 - tx[0], line[1] * .75 - tx[1], line[2] * .75 - tx[2]]); hd = nrm([0, 1, 2].map(i => mix(hd[i], o[i], climb))); }
       const err = Math.atan2(dot(cross(h, hd), N), dot(h, hd)), auth = ss(1, 7, sp), late = ss(0, .55, R.t);
       turn = clamp(err * (3.6 + 2.2 * W1), -4.4, 4.4) * (this.level === 2 ? .62 + .38 * W1 : 1) * auth * late; this.turnRate = turn;
       // --- tail whip & spray power: sharp turns whip the tail around and throw a fan of spray
@@ -276,7 +288,10 @@ export class Surfer {
       // speed: gravity does the work; pumping, driving and a little help keep it alive
       const ext = clamp((this.prevCrouch - inp.crouch) / dt, 0, 4), al = Math.max(0, dot(h, line)); this.prevCrouch += (inp.crouch - this.prevCrouch) * Math.min(1, dt * 12); this.pumpE = mix(this.pumpE, ext, .05);
       const push = (this.pumpE * 2.6 + drive * 3.4 + this.assist * clamp((W.b.vp * (1.12 + .34 * drive - .45 * brake) - vz) * 1.5, 0, 6) * (1 - brake)) * al; for (let i = 0; i < 3; i++) this.v[i] += line[i] * push * dt * late; if (brake > .05) this.v[2] -= dir * Math.max(0, vz - W.b.vp * .35) * brake * 1.5 * dt;
-      this.v[0] += clamp((c - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.3, -11, 11) * this.assist * (1 - .45 * W1) * dt * (s.p > .3 ? 1 : .4);
+      if (climb > 0) { // let the wave run on ahead underneath while still sliding along toward the shoulder
+        kl *= 1 - .8 * climb; const go = c - (2.5 + .62 * Math.sqrt(G * H)), k = climb * Math.min(1, dt * 5);
+        this.v[0] += (go - this.v[0]) * k; this.v[2] += (dir * Math.max(vz, W.b.vp * 1.1) - this.v[2]) * k;
+      } else this.v[0] += clamp((c - this.v[0]) * 1.2 + (xt - s.xi) * H * 1.3, -11, 11) * this.assist * (1 - .45 * W1) * dt * (s.p > .3 ? 1 : .4);
       // --- barrel, surf maneuvers, balance, danger
       const wasB = this.barrel; this.barrel = s.p > .53 && s.p < .8 && w.hollow > .55 && s.xi > .1 && s.xi < 1.05 && s.hs > .6;
       // Air gets squeezed out as the opening narrows, before the surfer clears it.
@@ -285,7 +300,7 @@ export class Surfer {
       if (wasB && !this.barrel && s.p <= .53) { ev.push('exit:' + R.cur.toFixed(1)); if (w.spit > 3) w.spit = 0; R.cur = 0; } if (!wasB && this.barrel && R.cur === 0) ev.push('barrel');
       // Recognize classic surf maneuvers when carving cleanly outside the barrel
       const back = this.cut > .3 && s.p < .60 && sp > 4 && h[0] > 0 && h[2] * dir < -.42 * Math.hypot(h[0], h[2]), fresh = back && !this.wasBack; this.wasBack = back; // pointing back at the pocket by the compass, however steep the face
-      if (!this.barrel && R.t > .9 && (fresh || this.moveCd <= 0 && sp > 6.5)) {
+      if (!this.barrel && !R.kick && R.t > .9 && (fresh || this.moveCd <= 0 && sp > 6.5)) {
         let mv = null;
         if (fresh) {
           mv = ['Cutback', 'Carving back into the pocket', 160];
@@ -305,11 +320,12 @@ export class Surfer {
       }
       R.top = Math.max(R.top, len(this.v)); R.score += dt * (4 + Math.min(3, Math.abs(turn)) * sp * 1.9 + whipMag * 45);
       const foam = s.p > .79 && s.foam > .4; this.foamT = foam ? this.foamT + dt : Math.max(0, this.foamT - dt);
-      const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 6.8) * .09;
+      const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = climb > .5 ? 0 : (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 6.8) * .09;
       this.balance = clamp(this.balance + dt * (.35 - drain * [.7, 1, 1.5][this.level]), 0, 1);
       if (this.balance <= 0) ev.push(foam ? 'wipe:The foam ball got you.' : 'wipe:Lost your balance.');
       if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .10 && !this.level) this.X += (.18 - s.xi) * H * dt * 10; else if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .07) ev.push('wipe:Sucked up and over the falls.');
-      if (R.t > 1) { this.lipT = inp.hit ? this.lipT + dt : 0; if (this.lipT > [.45, .22, .12][this.level]) ev.push(s.p > .45 ? 'wipe:Lip to the head. Stay low in there.' : 'wipe:Caught an edge.'); }
+      if (R.t > 1) { this.lipT = inp.hit && climb < .5 ? this.lipT + dt : 0; if (this.lipT > [.45, .22, .12][this.level]) ev.push(s.p > .45 ? 'wipe:Lip to the head. Stay low in there.' : 'wipe:Caught an edge.'); }
+      if (s.xi < -.75 && (R.kick || s.p < .47 && dir * lin > .5)) { R.moves.push('Kick-out'); R.score += 90; R.over = true; }
       if (s.xi < -.75 || (R.t > 3 && (zeta > 6 || s.hs * w.H < 1.2)) || (R.t > 5 && s.p < .11) || (R.t > 5 && w.fade < .72)) ev.push('done'); if (this.z * dir > w.zEnd + 45) ev.push('done');
     }
     if (st !== 'sit') { // fins and rails: slippery lengthwise, locked sideways; duck-diving skips face gravity so you punch through

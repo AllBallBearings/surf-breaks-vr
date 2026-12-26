@@ -38,7 +38,7 @@ vec3 submerge(vec3 c,float D,vec3 d){return mix(mix(abyssClear(),c,exp(-D*(.13+.
 `;
 export const WAVE = `
 uniform vec4 uWind,uChop[${BANDS}];
-uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}],uW3[${NW}]; uniform float uT;
+uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}],uW3[${NW}]; uniform float uT,uCoat[${NW}];
 // uW0 = x, zb, H, dir   uW1 = S, hollow, zEnd, seed   uW2 = fade, vp, c, spit
 struct Srf{vec3 P,N,TX;float p,foam,ao,th,xi,tex,hs,bend,strain;int w;};
 float P0(float q){return q>0.?.45*exp(-q/3.):.45+.55*(1.-exp(q/3.667));}
@@ -54,6 +54,10 @@ float ligament(float z,float t,float H){
   float a=z/H,s=t*sqrt(9.81/H);
   return (.027*sin(a*23.+s*2.)+.015*sin(a*46.-s*4.3)+.009*sin(a*76.+s*3.1))*(.54+.56*uWind.z)*(.62+.85*sin(a*5.3+s*.7)*sin(a*2.9-s*.4+1.));
 }
+// Old foam dragged up into the lip: how much differs from wave to wave (Waves.coat), and in patches along each one. 0 = clean glass, 1 = coated.
+float coat(int i,float z){float a=z/uW0[i].z,s=uW1[i].w;return sat(uCoat[i]+.30*sin(a*1.7+s*3.)*sin(a*.63-s)+.13*sin(a*4.9+s*5.));}
+// What is left of the foam on the sheet while it is still in the air. Once it lands (p past .7) it is white whatever it carried.
+float lipFoam(int i,float z,float p,float xi){return mix(1.,mix(.10,1.,coat(i,z)),ss(-1.3,-.6,xi)*ss(.14,.02,xi)*ss(.74,.60,p));}
 float phs(int i,float z){return P0((z-uW0[i].y)*uW0[i].w/uW0[i].z+lag(i,z,uT))*uW1[i].x*(1.-.62*ss(-15.,40.,z*uW0[i].w-uW1[i].z));}
 float hsv(int i,float z){return uW2[i].x*(1.-.5*ss(-15.,60.,z*uW0[i].w-uW1[i].z))*(1.+.05*sin(z*.05+uW1[i].w))*(1.-uW3[i].w*(1.-exp(-pow((z-uW3[i].z)/(uW0[i].z*2.4),2.))));}
 vec2 tuv(float xi,float p,float fam){float s=(asinh(xi/${f(XM)}*${f(Math.sinh(WB))})/${f(WB)}+1.)*.5;return vec2((s*${f(NC - 1)}+.5)/${f(NC)},(clamp(p,0.,1.)*${f(NP - 1)}+.5+fam*${f(NP)})/${f(NP * 2)});}
@@ -67,7 +71,7 @@ Srf surf(float X,float z,int i){
     vec4 A=mix(textureLod(tA,u1,0.),textureLod(tA,u0,0.),ho),B=mix(textureLod(tB,u1,0.),textureLod(tB,u0,0.),ho),C=mix(textureLod(tC,u1,0.),textureLod(tC,u0,0.),ho);
     s.P+=vec3(H*h*A.x,H*h*A.y,0.);s.TX=vec3(1.+h*B.x,h*B.y,0.);
     TZ.x=H*(hz*A.x+h*(B.z*pz+B.x*xz));TZ.y=H*(hz*A.y+h*(B.w*pz+B.y*xz));
-    s.bend=C.z;s.strain=C.w;s.p=p;s.foam=C.y*ss(.0,.3,h);s.ao=C.x;s.th=A.w*H*h+(1.-h)*4.;s.tex=X+H*h*A.z/max(ss(-5.5,-1.2,xi),.5);s.hs=h;}
+    s.bend=C.z;s.strain=C.w;s.p=p;s.foam=C.y*ss(.0,.3,h)*lipFoam(i,z,p,xi);s.ao=C.x;s.th=A.w*H*h+(1.-h)*4.;s.tex=X+H*h*A.z/max(ss(-5.5,-1.2,xi),.5);s.hs=h;}
   for(int j=0;j<${BANDS};j++){
     vec4 b=uChop[j];float q=dot(b.yz,vec2(X,z))-b.w*uT;
     s.P.y+=b.x*sin(q);vec2 d=b.x*cos(q)*b.yz;s.TX.y+=d.x;TZ.y+=d.y;
