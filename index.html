@@ -34,7 +34,7 @@
       <button id="next" aria-label="Next break"><svg><use href="#arrow"/></svg></button>
     </div>
     <div id="dots" aria-label="Surf breaks"></div>
-    <nav><button data-tab="session" aria-pressed="true">Session</button><button data-tab="surfer">Surfer</button><button data-tab="help">Controls</button></nav>
+    <nav><button data-tab="session" aria-pressed="true">Session</button><button data-tab="surfer">Surfer</button><button data-tab="sound">Sound</button><button data-tab="help">Controls</button></nav>
     <section id="session">
       <fieldset><legend>Swell</legend><div class="row" id="o-size"></div></fieldset>
       <div id="weather"></div>
@@ -47,6 +47,7 @@
         <p id="cold">The water is cold here, so everyone wears a full wetsuit.</p></fieldset>
       <div id="settings"></div>
     </section>
+    <section id="sound" hidden></section>
     <section id="help" hidden>
       <p>In VR, face forward and click a stick to recenter. Clear space for your arms. For seated play, choose assisted takeoff and stick steering.</p>
       <dl>
@@ -72,6 +73,8 @@
   <div id="readout"><svg><use href="#wave"/></svg><span id="breakType"></span><i></i><span id="direction"></span></div>
 </main>
 <div id="say" role="status"></div>
+<button id="mix" popovertarget="liveSound" aria-label="Sound settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8M19 5q7 7 0 14"/></svg></button>
+<section id="liveSound" popover aria-label="Sound settings"></section>
 <button id="quit">Leave the water</button>
 <div id="pad"><div id="rail" aria-label="Slide left or right to carve"><span>‹</span><b></b><span>›</span></div><div id="buttons">
 <button data-key="KeyC">Stall</button><button data-key="KeyS">Tuck</button>

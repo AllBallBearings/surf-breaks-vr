@@ -1,3 +1,4 @@
+import { VOLUMES } from './acoustics.js';
 import { label } from './conditions.js';
 // In-headset text and menu, drawn to a canvas and floated in front of the surfer.
 import * as THREE from 'three';
@@ -17,15 +18,26 @@ export class Panel {
     const names={time:'Light',clouds:'Clouds',wind:'Wind',start:'Takeoff',steer:'Steering'};
     for(const k of Object.keys(names))rows.push([k,names[k],label(k,cfg[k])]);
     rows.push(['crowd','Boats',cfg.crowd?'On':'Off'],['tips','Tips',cfg.tips?'On':'Off']);
+    for(const [key,name] of Object.entries(VOLUMES)) rows.push([key,name,cfg[key]+'%']);
     rows.forEach(([k,l,v],i)=>{
-      const x=i<9?16:520,y=14+i%9*56;
-      if(this.hov===k){
-        c.fillStyle='rgba(105,255,217,.18)';c.beginPath();c.roundRect(x,y,488,52,12);c.fill();
-      }
-      if(k==='dye'){c.fillStyle=DYES[cfg.dye].hex;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x+190,y+27,14,0,7);c.fill();c.stroke();}
-      this.text(l,x+13,y+37,`400 28px ${FT}`,'#b9d6d3','left');
-      this.text(v,x+471,y+37,`600 29px ${FT}`,'#fff','right');
-      this.hit.push([k,y,y+55,x,x+488]);
+      const x=i<10?16:520,y=12+(i<10?i:i-10)*46;
+      const highlight=(id,left,width)=>{
+        if(this.hov===id){
+          c.fillStyle='rgba(105,255,217,.18)';c.beginPath();c.roundRect(left,y,width,44,12);c.fill();
+        }
+        this.hit.push([id,y,y+46,left,left+width]);
+      };
+      const mix=k in VOLUMES;
+      if(mix){
+        for(const sign of [-1,1]){
+          const left=x+(sign<0?238:403);
+          highlight(k+':'+sign*10,left,84);
+          this.text(sign<0?'−':'+',left+42,y+33,`600 34px ${FT}`,'#77f5da');
+        }
+      }else highlight(k,x,488);
+      if(k==='dye'){c.fillStyle=DYES[cfg.dye].hex;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x+190,y+22,13,0,7);c.fill();c.stroke();}
+      this.text(l,x+13,y+32,`400 27px ${FT}`,'#b9d6d3','left');
+      this.text(v,x+(mix?362:471),y+32,`600 28px ${FT}`,'#fff',mix?'center':'right');
     });
     c.fillStyle = this.hov === 'go' ? '#ffd9a0' : '#77f5da'; c.beginPath(); c.roundRect(24, 530, W - 48, 88, 18); c.fill(); c.font = `600 42px ${FT}`; c.textAlign = 'center'; c.fillStyle = '#10272b'; c.fillText('Paddle out', W / 2, 588); this.hit.push(['go', 524, 624]); this.t.needsUpdate = true;
   }

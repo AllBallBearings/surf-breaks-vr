@@ -1,5 +1,6 @@
 import { face, sizesAt, BREAKS, ASSIST_NAMES, SIZE_NAMES } from './breaks.js';
 import { options, label } from './conditions.js';
+import { VOLUMES, levels } from './acoustics.js';
 import { DYES } from './suits.js';
 const $=q=>document.querySelector(q);
 
@@ -78,4 +79,42 @@ export function menu(cfg,change){
     setting('comfort','Comfort vignette',null,[[true,'On'],[false,'Off']]),
     setting('sharp','Headset picture',null,[[1,'Sharp'],[0,'Smoother']]),
     setting('tumble','VR wipeouts',null,[[false,'Softer'],[true,'Full spin']]));
+}
+
+export function soundControls(container,cfg,change,prefix) {
+  container.replaceChildren();
+  const group=document.createElement('fieldset');
+  const legend=document.createElement('legend');
+  legend.textContent='Volume';
+  group.append(legend);
+  for(const [key,name] of Object.entries(VOLUMES)) {
+    const row=document.createElement('div'), label=document.createElement('label');
+    const input=document.createElement('input'), output=document.createElement('output');
+    row.className='setting';
+    label.textContent=name;
+    label.htmlFor=input.id=prefix+'-'+key;
+    input.type='range'; input.min=0; input.max=100;
+    input.oninput=()=>{
+      change(key,input.valueAsNumber);
+      sync(key);
+    };
+    row.append(label,input,output);
+    group.append(row);
+  }
+  function sync(key) {
+    for(const id of ['o','live']) {
+      const input=$('#'+id+'-'+key);
+      if(!input)continue;
+      input.value=cfg[key];
+      input.nextElementSibling.value=cfg[key]+'%';
+      input.setAttribute('aria-valuetext',cfg[key]+'%');
+    }
+  }
+  const reset=document.createElement('button');
+  reset.className='resetMix'; reset.textContent='Reset sound';
+  reset.onclick=()=>{
+    for(const [key,value] of Object.entries(levels)) { change(key,value); sync(key); }
+  };
+  container.append(group,reset);
+  for(const key of Object.keys(VOLUMES))sync(key);
 }

@@ -33,7 +33,7 @@ h2.long{font-size:clamp(44px,6.6vh,57px)}
 #dots button{height:16px;width:24px}
 #dots button:before{content:'';display:block;width:100%;height:3px;background:#fff5}
 #dots button[aria-pressed=true]:before,#dots button:hover:before{background:var(--aqua)}
-nav{border-bottom:1px solid var(--line);gap:27px;margin:clamp(12px,2vh,24px) 0 16px}
+nav{border-bottom:1px solid var(--line);justify-content:space-between;gap:6px;margin:clamp(12px,2vh,24px) 0 16px}
 nav button{font-size:15px;font-weight:600;color:#d0dddf;padding:9px 0 11px;border-bottom:2px solid transparent;margin-bottom:-1px}
 nav button[aria-pressed=true]{color:var(--aqua);border-color:currentColor}
 fieldset{border:0;padding:0}legend{padding:0;margin-bottom:8px;color:#d6e4e4;letter-spacing:1.6px}
@@ -85,3 +85,12 @@ option{background:#07202c}
 #rail{width:min(40vw,200px);display:flex;align-items:center;justify-content:space-between;padding:0 9px;position:relative;font-size:28px}
 #rail b{position:absolute;left:calc(50% + var(--rail,0%));transform:translateX(-50%);width:34px;height:34px;background:var(--aqua);border-radius:50%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.setting input[type=range]{width:43%;min-width:0;accent-color:var(--aqua);cursor:pointer;height:32px}
+.setting output{min-width:42px;text-align:right;font-variant-numeric:tabular-nums;color:var(--aqua)}
+.resetMix{font-size:14px;color:#c8dfdf;padding:12px 0}
+.resetMix:hover{color:white}
+#mix{display:none}
+.playing #mix,.watching #mix{display:flex;position:fixed;top:max(14px,env(safe-area-inset-top));left:14px;width:42px;height:42px;border-radius:50%;background:#03202bab;border:1px solid var(--line)}
+#liveSound{position:fixed;inset:max(64px,calc(env(safe-area-inset-top) + 50px)) auto auto 14px;width:min(388px,100vw - 28px);padding:18px 18px 4px;max-height:calc(100dvh - 80px);background:#03202bf5;border:1px solid var(--line);border-radius:14px;color:white}
+@media(max-width:390px){.setting input[type=range]{width:37%}#liveSound .setting{gap:6px;font-size:14px}nav button{font-size:14px}}
