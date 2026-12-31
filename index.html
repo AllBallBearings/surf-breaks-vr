@@ -24,6 +24,7 @@
 <div id="load"><svg><use href="#crest"/></svg><p>Waiting for the swell</p><div id="bar"><i></i></div></div>
 <main id="ui" class="off">
   <header><h1><svg><use href="#crest"/></svg>Surf Breaks <em>VR</em></h1>
+    <button id="lastRide">Replay last ride</button>
     <button id="watch"><svg viewBox="0 0 20 20"><path fill="currentColor" stroke="none" d="M4 2l13 8-13 8Z"/></svg>Watch ride</button>
   </header>
   <div class="settings">
@@ -61,6 +62,7 @@
       <dt>Pump</dt><dd>Crouch and rise. A trigger or S also tucks.</dd>
       <dt>Look</dt><dd>Drag to look around. Hold Q / E to glance or R to check behind. F centers.</dd>
       <dt>Ride over</dt><dd>You sit down on your board and paddle back out after a rest. Press S, pull a stick back or tap Stay to stay inside. Paddle when you are ready to go.</dd>
+      <dt>Replay</dt><dd>After a ride press V or Watch replay. Number keys or left and right pick a camera, S slows it down, Space pauses. In VR, choose Replay ride from the menu.</dd>
       <dt>Wipeout</dt><dd>Paddle up or skip with A / X or Space.</dd>
       <dt>Menu</dt><dd>B / Y pauses in VR. Esc leaves on screen.</dd></dl>
     </section>
@@ -76,6 +78,13 @@
 <button id="mix" popovertarget="liveSound" aria-label="Sound settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8M19 5q7 7 0 14"/></svg></button>
 <section id="liveSound" popover aria-label="Sound settings"></section>
 <button id="quit">Leave the water</button>
+<button id="again">Watch replay</button>
+<section id="replay" aria-label="Replay">
+  <div id="cams" role="group" aria-label="Camera"></div>
+  <div class="film"><button id="rplay" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="a" d="M8 5v14M16 5v14"/><path class="b" d="M7 4l13 8-13 8Z"/></svg></button>
+    <input id="scrub" type="range" min="0" max="1" step="any" value="0" aria-label="Position in the ride"><output id="rtime"></output>
+    <button id="rspeed" aria-label="Speed" title="Slow motion (S)">1×</button><button id="rclose">Done</button></div>
+</section>
 <div id="pad"><div id="rail" aria-label="Slide left or right to carve"><span>‹</span><b></b><span>›</span></div><div id="buttons">
 <button data-key="KeyC">Stall</button><button data-key="KeyS">Tuck</button>
 <button data-key="KeyW">Paddle</button><button data-key="Space">Stand</button></div></div>

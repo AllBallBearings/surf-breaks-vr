@@ -3,13 +3,14 @@ import * as THREE from 'three';
 import { NC, NP, NW } from './sim.js';
 import { COMMON, SKY, WAVE, BATHY, SPLASH, SILT, WAKE } from './glsl.js';
 import { LITE, defines } from './device.js';
+import { TRAIL } from './trail.js';
 const NX = LITE ? 216 : 288, NZ = LITE ? 208 : 224;
 export function waveTextures(buf) {
   const u = new Uint16Array(buf), mk = o => { const d = new Uint16Array(NC * NP * 2 * 4); for (let i = 0; i < NC * NP * 2; i++) for (let k = 0; k < 4; k++) d[i * 4 + k] = u[i * 12 + o + k]; const t = new THREE.DataTexture(d, NC, NP * 2, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
   return [mk(0), mk(4), mk(8)];
 }
 // Board footprint: the sea dips under the hull, darkens around it, ripples cleanly off the nose when paddling, and foams along the rails.
-const HULL = `uniform mat4 uBI; uniform vec4 uBD; uniform vec4 uPaddle; // uBD: half length, half width, on, wash; uPaddle: speed, phase, bowDip, spin
+const HULL = `uniform mat4 uBI; uniform vec4 uBD; uniform vec4 uPaddle; uniform float uRailSide; // uBD: half length, half width, on, wash; uPaddle: speed, phase, bowDip, spin
 float railAt(float x){
   float t=clamp(x/uBD.x,-1.,1.);
   return uBD.y*(t>0.?pow(max(0.,1.-pow(t,2.35)),.78):pow(1.-.93*pow(-t,3.4),.62)*(1.-.04*t));
@@ -59,9 +60,10 @@ void main(){
     vec3 up=vec3(uBI[0][1],uBI[1][1],uBI[2][1]);
     float along=b.x/uBD.x;
     float target=.008+.032*pow(abs(along),2.)+.014*uPaddle.z*ss(.78,.98,along);
+    float sunk=ss(.10,.95,b.z*sign(uRailSide)/max(railAt(b.x),.02))*min(abs(uRailSide),.8)*ss(.72,.05,along); target+=sunk*.24;
     P-=up*max(b.y-target,0.)*m;
     float crest=ss(-.055,.055,e)*ss(.20,.06,e)*ss(.18,.02,abs(b.y));
-    P+=up*crest*(.022+.034*uBD.w)*ss(.8,.16,along);
+    P+=up*crest*(.022+.034*uBD.w+.05*uBD.w*sat(-sign(b.z)*uRailSide*1.6))*ss(.8,.16,along);
     if(uPaddle.x>.02){
       float dx=uBD.x*.92-b.x, sideGap=abs(b.z)-railAt(clamp(b.x,-uBD.x,uBD.x));
       float vDist=sideGap-max(0.,dx)*.32;
@@ -99,6 +101,9 @@ void main(){
 #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
+// The groove and white water left behind by the board (trail.js).
+const TRACK = `  vec2 cutS; vec4 cutT=track(vec2(vC.z,vB.y),cutS); if(cutT.r+cutT.b>.002){float close=ss(90.,18.,D);N=normalize(N-(T*cutS.x/max(length(vT),.2)+B*cutS.y)*close*1.25);wash=max(wash,cutT.r);}
+`;
 const CONTACT = `  // contact with the board, paddling bow V-ripples, and shade of the surfer
   float shade=1.,wash=0.; if(uBD.z>.5&&D<7.){vec3 b=hullPt(vP);if(abs(b.y)<.7){float alongHull=b.x/uBD.x;
     float rail=railAt(b.x);
@@ -144,14 +149,14 @@ const CONTACT = `  // contact with the board, paddling bow V-ripples, and shade 
 `;
 const FS = `
 #define SHADOWED 60.
-${COMMON}${SKY}${BATHY}${HULL}${BOIL}
+${COMMON}${SKY}${BATHY}${HULL}${BOIL}${TRAIL}
 uniform highp sampler2DArray tRipple;
 // Interpolate in time separately, so mip levels filter in space only.
 vec4 swell(vec2 q,float t){
   float i=mod(t*20.,40.);
   return mix(texture(tRipple,vec3(q,floor(i))),texture(tRipple,vec3(q,mod(floor(i)+1.,40.))),fract(i))-.5;
 }
-uniform vec4 uWind;uniform float uPeak,uRailSide;uniform vec3 uLand;uniform sampler2D tMountain;
+uniform vec4 uWind;uniform float uPeak;uniform vec3 uLand;uniform sampler2D tMountain;
 uniform sampler2D tFo,tDi; uniform vec4 uFo; uniform float uT,uUnder,uMurk; uniform vec3 uTint; uniform sampler2D tN,tWW,tLace,tReef,tCau;
 varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt; uniform vec4 uSilt;
 vec4 boil(vec2 q,float l,vec2 dx,vec2 dy){l=mod(l,32.);float a=floor(l);return mix(textureGrad(tBoil,vec3(q,a),dx,dy),textureGrad(tBoil,vec3(q,mod(a+1.,32.)),dx,dy),l-a);}
@@ -194,9 +199,9 @@ void main(){
   vec3 N=normalize(N0-T*sl.x-B*sl.y);
   if(gl_FrontFacing){float over=.55*min(max(dot(N0,V),0.),.22)+.012-dot(N,V);N=normalize(N+V*.5*(over+sqrt(over*over+.012)));} // a facet that faces away is hidden by its neighbours
   float dB=bathy(vP.xz),d0=max(dB+vP.y,.15);
-${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
+${CONTACT}${TRACK}  // ---- foam coverage: how much of the surface is aerated here ----
   // foam lives in the fluid solver (foam.js). The lace is drawn through two overlapping generations of drift, so it stretches and curls with the flow
-  vec2 fq=(vec2(vC.z,uv.y)-uFo.xy)*uFo.z,fm=min(fq,1.-fq); float fe=ss(0.,.05,min(fm.x,fm.y)); vec4 F=texture2D(tFo,fq)*fe,di=texture2D(tDi,fq)*fe;
+  vec2 fq=(vec2(vC.z,uv.y)-uFo.xy)*uFo.z,fm=min(fq,1.-fq); float fe=ss(0.,.05,min(fm.x,fm.y)); vec4 F=texture2D(tFo,fq)*fe,di=texture2D(tDi,fq)*fe; F.g=max(F.g,cutT.b*.8);
   float g1=1.-abs(uFo.w*2.-1.),g2=1.-g1,gk=1./sqrt(g1*g1+g2*g2); vec2 ua=uv-di.xy,ub=uv-di.zw+vec2(5.3,2.1); float D1=.5-.5*gk;
   vec3 la=(texture2D(tLace,ua/10.5).rgb*g1+texture2D(tLace,ub/10.5).rgb*g2)*gk+D1,
     lb=(texture2D(tLace,ua.yx/3.3+.37).rgb*g1+texture2D(tLace,ub.yx/3.3+.37).rgb*g2)*gk+D1;
@@ -328,8 +333,8 @@ ${CONTACT}  // ---- foam coverage: how much of the surface is aerated here ----
 }`;
 // The same water for a standalone headset, at well under half the cost. Reflections come from one prefiltered cube of sky and land (sun.js),
 // broad terms arrive from the grid, and small ripples and foam use one or two reads where the full shader blends several.
-const FS_LITE = `${COMMON}${HULL}
-uniform highp sampler2DArray tRipple,tBoil; uniform samplerCube tEnv; uniform vec4 uWind,uFo; uniform float uRailSide,uT,uUnder,uMurk;
+const FS_LITE = `${COMMON}${HULL}${TRAIL}
+uniform highp sampler2DArray tRipple,tBoil; uniform samplerCube tEnv; uniform vec4 uWind,uFo; uniform float uT,uUnder,uMurk;
 uniform vec3 uTint,uSunDir,uSunCol,uHor,uZen; uniform sampler2D tFo,tDi,tN,tWW,tLace,tReef,tCau;
 varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB,vC,vM,vE; varying float vSilt; uniform vec4 uSilt;
 void main(){
@@ -345,9 +350,8 @@ void main(){
   float far=ss(6.,90.,D),sigma=(.03+.10*rough*live)*far+.02*live; sl*=(1.-.78*far)/(1.+D*.0045);
   vec3 N=normalize(N0-T*sl.x-B*sl.y);
   if(gl_FrontFacing){float over=.55*min(max(dot(N0,V),0.),.22)+.012-dot(N,V);N=normalize(N+V*.5*(over+sqrt(over*over+.012)));}
-${CONTACT}
-  // ---- foam
-  vec2 fq=(vec2(vC.z,uv.y)-uFo.xy)*uFo.z,fm=min(fq,1.-fq); float fe=ss(0.,.05,min(fm.x,fm.y)); vec4 F=texture2D(tFo,fq)*fe,di=texture2D(tDi,fq)*fe;
+${CONTACT}${TRACK}  // ---- foam
+  vec2 fq=(vec2(vC.z,uv.y)-uFo.xy)*uFo.z,fm=min(fq,1.-fq); float fe=ss(0.,.05,min(fm.x,fm.y)); vec4 F=texture2D(tFo,fq)*fe,di=texture2D(tDi,fq)*fe; F.g=max(F.g,cutT.b*.8);
   float g1=1.-abs(uFo.w*2.-1.),g2=1.-g1,gk=1./sqrt(g1*g1+g2*g2); vec2 ua=uv-di.xy,ub=uv-di.zw+vec2(5.3,2.1);
   vec3 la=(texture2D(tLace,ua/8.).rgb*g1+texture2D(tLace,ub/8.).rgb*g2)*gk+.5-.5*gk; float stk=texture2D(tLace,uv*vec2(.040,.30)).r;
   float drawn=mix(.12,1.,live),lace=ss(.4,.77,la.g*.5+la.r*.5+focus*.55),cov=vA.y*vB.w;

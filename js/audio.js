@@ -405,7 +405,7 @@ export class Sound {
     k(this.hull.pan.pan,this.side*o.bank*.87);
     k(this.edge.gain,wipe?0:edge*(.25-.16*tube));
     k(this.edge.hz,730+470*speed+280*spray);
-    k(this.edge.pan.pan,-this.side*o.bank*1.2);
+    k(this.edge.pan.pan,clamp(-this.side*o.bank*1.2,-1,1));
 
     // Soft spray follows the loaded rail, or a hand braking in the face.
     k(this.trail.gain,wipe?0:.036*speed**2+.084*spray+.12*o.drag);
