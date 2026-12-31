@@ -133,3 +133,14 @@ Pipeline, Teahupo'o, Sunset and Waimea have a fourth size, `Small`. Nazaré, Jaw
 - It is the last entry in `sizes`, so saved settings and links keep their meaning. `sizesAt()` lists the sizes of a break, smallest first. Moving to a break without a small day falls back to Solid.
 - Anything looked up by size needs a fourth value. Water clarity (`worse` in `js/main.js`) lacked one at first, which gave brown water and black holes in the foam.
 - There is little headroom in a 9 ft barrel. With Raw help the lip can catch a surfer who stands tall, so crouch.
+
+### Spray as particles, the board's line, and replays
+
+- **Airborne water.** The lip, impact, spindrift and spit used to be textured cards and a baked film. `js/droplets.js` now simulates 35,840 parcels of drops on the GPU (10,240 on a headset). Each has a drop size, falls under gravity, feels size-dependent drag, and breaks into finer drops when the air tears at it. The drops push on a coarse 3D grid of air and the air pushes back, so mist hangs and the spit is blown out of the tube by the air squeezed from it. Drops that land splash again and leave foam. A small light volume shades the plume.
+- `assets/spray.bin` is no longer loaded. It and its baker are still in the repository.
+- **Rail.** Across the face the board rolls onto the rail nearest the wall and the water closes over that edge. It lies flat only when it points straight down the wave.
+- **Trail.** `js/trail.js` keeps a groove with raised lips and white water in the wave's own coordinates, so the face carries it up and over.
+- **Boats.** At Teahupo'o (`lineup` in `js/breaks.js`) six boats and five jet skis sit on the shoulder a few boat lengths from the lip and move out of its way.
+- **Replay.** `js/replay.js` stores the wave and surfer every frame and feeds them back through the normal frame code. Foam and spray are simulated again, so they differ slightly from the live ride.
+
+Cost on one Mac at 1600 x 900, Teahupo'o in the barrel: about 5.7 to 7.8 ms a frame on the desktop path, and 3.0 to 3.8 ms on the headset path. None of this has been tried on a real headset yet. Check frame rate, the replay cameras' comfort and the replay buttons there first.
