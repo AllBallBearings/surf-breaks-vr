@@ -5,7 +5,7 @@ import { clamp, ss, mix, nrm } from './sim.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 const LEAD = 1.8, TAIL = 2.6, LONGEST = 75; // seconds kept before the takeoff, after the ride, and in all
 const WAVE = ['x', 'zb', 'H', 'S', 'fade', 'hollow', 'vp', 'spit', 'z0', 'dir', 'seed', 'zEnd', 'xe', 'zt', 'setPeak'];
-const BODY = ['X', 'z', 'lean', 'trim', 'turnRate', 'tailWhip', 'tailSlide', 'sprayPower', 'vr', 'spin', 'slip', 'duck', 'duckT', 'foamT', 'cut', 'effort'];
+const BODY = ['X', 'z', 'lean', 'trim', 'turnRate', 'tailWhip', 'tailSlide', 'sprayPower', 'vr', 'spin', 'slip', 'duck', 'duckT', 'foamT', 'cut', 'effort', 'tuck'];
 const VECS = ['pos', 'v', 'h', 'N', 'water'], INPUT = ['paddle', 'crouch', 'stall', 'trim', 'lean', 'turn'];
 const WIPE = ['p', 'bp'], TURNS = ['view', 'bq'];
 export const CAMERAS = [
@@ -13,15 +13,16 @@ export const CAMERAS = [
   ['water', 'In the water', 'In front of the wave, from the break zone'],
   ['beach', 'Beach', 'Long lens from the shore'],
   ['boat', 'Boat', 'From the spectator boats'],
-  ['tube', 'Inside', 'Inside the wave, looking out along the face'],
+  ['under', 'Inside', 'Under water behind the wave, looking out at the surfer on the face'],
   ['drone', 'Drone', 'Circling above the shoulder'],
   ['top', 'Overhead', 'Straight down, to see the line'],
   ['back', 'Behind', 'Over the back of the wave'],
   ['follow', 'Follow', 'Close behind the surfer'],
   ['nose', 'Board', 'Mounted on the nose of the board'],
-  ['pov', 'Surfer', 'Through the surfer’s eyes']
+  ['pov', 'Surfer', 'Through the surfer’s eyes'],
+  ['tube', 'Barrel', 'Deep in the tube, looking out along the face']
 ];
-const OPEN = ['drone', 'follow', 'water', 'boat', 'back', 'beach', 'top', 'nose'], TUBE = ['tube', 'water', 'pov', 'boat', 'tube', 'nose'];
+const OPEN = ['drone', 'follow', 'water', 'boat', 'back', 'under', 'beach', 'top', 'nose'], TUBE = ['under', 'water', 'pov', 'boat', 'tube', 'nose'];
 
 export class Replay {
   constructor() { this.ring = []; this.rec = null; this.last = null; this.on = false; this.pick = 'auto'; this.cam = 'beach'; this.rate = 1; this.playing = true; this.pos = V(); this.look = V(); this.lens = 50; this.eye = V(); this.head = new THREE.Quaternion(); this.order = 0; }
@@ -96,6 +97,10 @@ export class Replay {
       let best = null, score = 1e9; for (const o of c.boats) { const q = o.position, s = Math.hypot(q.x - p.x, q.z - p.z) + (q.x < w.x + .2 * H ? 300 : 0) - (o === this.boat ? 14 : 0); if (s < score) { score = s; best = o; } } if (best !== this.boat) { this.boat = best; this.fresh = true; }
       const q = best.position, to = V(p.x - q.x, 0, p.z - q.z), far = to.length(); to.normalize(); at.copy(q).addScaledVector(to, 1.7).add(V(0, 2.05, 0)); if (xr && far > 60) { at.copy(p).addScaledVector(to, -40); at.y = top(at.x, at.z) + 2.4; } dry(.6);
       look.y = mix(p.y + .5, H * .42, .3); fov = clamp(lens(at.distanceTo(p), 3.4 * size + 3), 5, 62); rigid = true; shake = .004; up.set(Math.sin(best.rotation.z) * .35, 1, Math.sin(best.rotation.x) * -.35).normalize();
+    } else if (name === 'under') { // inside the body of the wave, seaward of the surfer and a little lower, with the face like a window between
+      const R = clamp(.62 * size, 3.6, 7.5), floor = .7 - Math.max(W.b.depth, 1.9); at.set(p.x - R, p.y - .16 * R, p.z + d * .42 * R); at.y = Math.max(at.y, floor);
+      for (let i = 0; i < 24 && at.y > floor && !(W.inside(at.x, at.y + .5, at.z) && W.inside(at.x, at.y, at.z)); i++) at.y -= .25;
+      look.copy(p).addScaledVector(UP, .35).add(V(0, 0, -d * .10 * R)); fov = 74; ease = 4; shake = .006;
     } else if (name === 'tube' || name === 'pocket') {
       const zeta = (S.z - w.zb) * d / H, behind = 4.6 / H; let done = false;
       if (name === 'tube') { const zc = w.zb + d * H * Math.max(Math.min(zeta - behind, -.9), Math.min(-2.5, zeta - behind * .8));
@@ -112,11 +117,12 @@ export class Replay {
     this.rel.lerp(rel, rigid ? 1 : 1 - Math.exp(-dt * ease)); this.aim.lerp(aim, 1 - Math.exp(-dt * turn)); this.lens = mix(this.lens, fov, 1 - Math.exp(-dt * 2.5));
     this.pos.copy(p).add(this.rel); this.look.copy(p).add(this.aim); // Smoothing must not leave it under the surface.
     if (name === 'tube' || name === 'pocket') { if (W.inside(this.pos.x, this.pos.y, this.pos.z)) { this.pos.copy(at); this.rel.copy(rel); } if (W.inside(at.x, at.y, at.z)) this.shotT = 9; }
+    else if (name === 'under') { if (!W.inside(this.pos.x, this.pos.y + .3, this.pos.z)) { this.pos.copy(at); this.rel.copy(rel); } }
     else if (name === 'follow') { // under a throwing lip there is only room closer in
       const near = p.clone().addScaledVector(c.Y, 1.3), wet = () => W.inside(this.pos.x, this.pos.y, this.pos.z) || W.inside(this.pos.x, this.pos.y - .25, this.pos.z); for (let i = 0; i < 9 && wet(); i++) this.pos.lerp(near, .22); this.rel.copy(this.pos).sub(p);
     } else if (name !== 'top' && name !== 'nose') { at.copy(this.pos); dry(.3); this.pos.copy(at); }
     if (shake) { const j = s => Math.sin(t * 1.7 + s) * .5 + Math.sin(t * 3.1 + s * 2.3) * .3 + Math.sin(t * 7.3 + s * 4.1) * .08, D = this.pos.distanceTo(this.look) * shake; this.look.x += j(1) * D; this.look.y += j(5) * D * .7; this.look.z += j(9) * D; }
-    this.up = up; return this;
+    this.wet = name === 'under' && W.inside(this.pos.x, this.pos.y, this.pos.z); this.up = up; return this;
   }
 }
 // ---------- the bar at the bottom of the screen ----------

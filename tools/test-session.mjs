@@ -27,7 +27,7 @@ for(const spot of Object.keys(BREAKS)){
         for(let step=0;step<144*12;step++){
           const riding=S.state==='ride';
           const ev=S.step(1/144,{paddle:riding?0:.85,turn:0,popup:!riding&&S.caught,
-            lean:riding?.15*Math.sin(S.ride.t):0,trim:0,crouch:S.barrel?.6:.15,stall:0,hit:false});
+            lean:riding?.15*Math.sin(S.ride.t):0,trim:0,crouch:S.barrel?.6:.15,stall:0});
           assert.ok(S.pos.every(Number.isFinite));
           assert.ok(S.s.N.every(Number.isFinite));
           assert.ok(Math.abs(Math.hypot(...S.s.N)-1)<1e-5);
