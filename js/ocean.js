@@ -1,12 +1,13 @@
 // One continuous mesh for the whole sea. Its columns bunch up around the surfer and around the folding part of each wave.
 import * as THREE from 'three';
 import { NC, NP, NW } from './sim.js';
-import { COMMON, SKY, WAVE, BATHY, SPLASH, SILT, WAKE } from './glsl.js';
+import { BREEZE, COMMON, SKY, WAVE, BATHY, SPLASH, SILT, WAKE } from './glsl.js';
 import { LITE, defines } from './device.js';
 import { TRAIL } from './trail.js';
+import { CAST, CAST_VS } from './cast.js';
 const NX = LITE ? 216 : 288, NZ = LITE ? 208 : 224;
 export function waveTextures(buf) {
-  const u = new Uint16Array(buf), mk = o => { const d = new Uint16Array(NC * NP * 2 * 4); for (let i = 0; i < NC * NP * 2; i++) for (let k = 0; k < 4; k++) d[i * 4 + k] = u[i * 12 + o + k]; const t = new THREE.DataTexture(d, NC, NP * 2, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
+  const u = new Uint16Array(buf), mk = o => { const d = new Uint16Array(NC * NP * 3 * 4); for (let i = 0; i < NC * NP * 3; i++) for (let k = 0; k < 4; k++) d[i * 4 + k] = u[i * 12 + o + k]; const t = new THREE.DataTexture(d, NC, NP * 3, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
   return [mk(0), mk(4), mk(8)];
 }
 // Board footprint: the sea dips under the hull, darkens around it, ripples cleanly off the nose when paddling, and foams along the rails.
@@ -17,6 +18,12 @@ float railAt(float x){
 }
 vec3 hullPt(vec3 P){return (uBI*vec4(P,1.)).xyz;}`;
 const BOIL = `uniform highp sampler2DArray tBoil;
+`;
+// The outside of a slab is clear, deep water. White tears off it in runs that thicken toward the edge and as it falls.
+const SLAB = `uniform float uFam;
+float slabSkin(float xi,float p){return step(1.,uFam)*ss(.0,-.09,xi)*ss(-1.3,-.6,xi)*ss(.40,.47,p)*ss(.82,.68,p);} // the clear part
+float slabFoam(float xi,float p,float stk,float lace){float late=ss(.50,.66,p),down=ss(mix(-.24,-.40,late),mix(-.08,-.13,late),xi)*ss(.02,-.08,xi);
+  return ss(.44,.52,p)*ss(.86,.74,p)*sat(down*(.20+.95*ss(.34,.72,stk*.55+lace*.45))*mix(.40,1.,late)+ss(-.50,-.2,xi)*ss(.0,-.1,xi)*late*.20*stk);}
 `;
 const GRID = `uniform vec4 uGX[${NX / 4}],uGZ[${NZ / 4}];
 float gX(int i){return uGX[i>>2][i&3];} float gZ(int j){return uGZ[j>>2][j&3];}`;
@@ -55,15 +62,20 @@ void main(){
     P+=vec3(.69,-.85,0.)*ligament(z,uT,H)*fits(.16*H)*H*tip;
     P+=s.N*H*tip*(.009+.024*s.strain)*sin(z*7.6+uT*5.4+s.xi*71.)*fits(.83);
     s.foam=max(s.foam,tip*(.88+1.24*m+.84*n));}
+  // What the wind does to the top of the wave. Offshore combs it into fine ripples along the lip. Onshore shoves it over in uneven lumps.
+  float top=ss(-1.0,-.45,s.xi)*ss(.16,-.03,s.xi)*ss(.20,.38,s.p)*ss(.72,.60,s.p)*s.hs,off=offshore(),on=onshore();
+  if(top>.01&&off+on>.01&&D<220.){vec2 a=mix(vec2(.62,.17),vec2(.17,.21),on),q=vec2(s.tex-uW0[w].x*.8,z)*a+uT*mix(vec2(-.42,.05),vec2(.10,.04),on);
+    float amp=(on*.075*fits(3.6)+off*.011*fits(1.8))*H,e=.09; float n0=textureLod(tWW,q,3.).b,nx=textureLod(tWW,q+vec2(e,0.),3.).b,nz=textureLod(tWW,q+vec2(0.,e),3.).b;
+    amp*=top; P+=s.N*(n0-.5)*amp; vec3 Tz=normalize(cross(s.TX,s.N)); s.N=normalize(s.N-(normalize(s.TX)*(nx-n0)*a.x+Tz*sign(Tz.z)*(nz-n0)*a.y)*amp/e);}
   float hl=ss(-.42,-.2,s.xi)*ss(.0,-.16,s.xi)*ss(.44,.5,s.p)*ss(.8,.6,s.p)*s.hs; if(hl>.01)P+=s.N*(textureLod(tWW,vec2(s.tex*.09,z/2.6),2.).b-.5)*.07*fits(1.4)*H*hl;
-  if(uBD.z>.5&&D<6.){vec3 b=hullPt(P);if(b.y<.6){float e=max(abs(b.x)-uBD.x,abs(b.z)-railAt(b.x)),m=ss(.17,-.03,e);
+  if(uBD.z>.5&&D<6.){vec3 b=hullPt(P);if(b.y<.6){float e=max(abs(b.x)-uBD.x,abs(b.z)-railAt(b.x)),m=ss(.42,.0,e);
     vec3 up=vec3(uBI[0][1],uBI[1][1],uBI[2][1]);
     float along=b.x/uBD.x;
     float target=.008+.032*pow(abs(along),2.)+.014*uPaddle.z*ss(.78,.98,along);
     float sunk=ss(.10,.95,b.z*sign(uRailSide)/max(railAt(b.x),.02))*min(abs(uRailSide),.8)*ss(.72,.05,along); target+=sunk*.24;
     P-=up*max(b.y-target,0.)*m;
-    float crest=ss(-.055,.055,e)*ss(.20,.06,e)*ss(.18,.02,abs(b.y));
-    P+=up*crest*(.022+.034*uBD.w+.05*uBD.w*sat(-sign(b.z)*uRailSide*1.6))*ss(.8,.16,along);
+    float crest=ss(-.05,.14,e)*ss(.50,.14,e)*ss(.25,.02,abs(b.y));
+    P+=up*crest*(.010+.022*uBD.w+.04*uBD.w*sat(-sign(b.z)*uRailSide*1.6))*ss(.8,.16,along); // broad enough for the grid. Anything finer is drawn per pixel
     if(uPaddle.x>.02){
       float dx=uBD.x*.92-b.x, sideGap=abs(b.z)-railAt(clamp(b.x,-uBD.x,uBD.x));
       float vDist=sideGap-max(0.,dx)*.32;
@@ -76,7 +88,7 @@ void main(){
   o2=vec4(s.TX.xy,s.p,s.ao);
   o3=vec4(s.th,s.tex,s.xi,s.hs);
 }`;
-const VS = `${COMMON}${WAVE}${GRID}${SILT}
+const VS = `${COMMON}${WAVE}${GRID}${SILT}${CAST_VS}
 #ifdef LITE
 ${BATHY}
 varying vec4 vM,vE;
@@ -86,7 +98,7 @@ varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec
 void main(){
   ivec2 q=ivec2(position.xy+.5); vec4 a=texelFetch(tS0,q,0),b=texelFetch(tS1,q,0),c=texelFetch(tS2,q,0),d=texelFetch(tS3,q,0);
   float X=gX(q.x),z=gZ(q.y),H; int w=int(a.w); H=uW0[w].z; vP=a.xyz;
-  vSilt=silt(vP.xz);
+  vSilt=silt(vP.xz); vBoat=boatGap(vP);
   vN=vec3(b.x,1.-abs(b.x)-abs(b.y),b.y); if(vN.y<0.)vN.xz=(1.-abs(vN.zx))*vec2(vN.x<0.?-1.:1.,vN.z<0.?-1.:1.); vN=normalize(vN);
   vT=vec3(c.xy,0.); vFold=vec2(floor(b.w)/255.,fract(b.w)/.99);
   // Local transverse coordinates and distance down the tube to daylight, in wave heights.
@@ -97,24 +109,32 @@ void main(){
   float p=vA.x,xi=vB.z;
   vM=vec4(ss(.27,.44,p)*ss(.84,.72,p)*ss(-.35,.0,xi)*ss(1.15,.75,xi), ss(-.52,-.36,xi)*ss(.0,-.10,xi)*ss(.45,.55,p)*ss(.86,.74,p)*vB.w,
     ss(.36,.51,p)*ss(.78,.67,p)*ss(-.20,-.035,xi)*ss(1.4,.61,xi)*sat(vB.w), ss(.41,.49,p)*ss(.81,.67,p)*ss(.116,.016,abs(xi+.108-.039*ss(.44,.59,p)))*vB.w);
-  vE=vec4(bathy(vP.xz), ss(.60,.74,p)*vB.w*ss(-.9,-.4,xi), ss(.1,.55,p)*ss(.65,.48,p)*ss(.2,-.13,xi)*ss(-.68,-.23,xi), vB.w*ss(.22,.45,p));
+  vE=vec4(bathy(vP.xz), ss(.60,.74,p)*vB.w*ss(-.9,-.4,xi), mix(ss(.44,.52,p),ss(.33,.47,p),onshore())*ss(.65,.48,p)*ss(.2,-.13,xi)*ss(-.68,-.23,xi), vB.w*ss(.22,.45,p));
 #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
 // The groove and white water left behind by the board (trail.js).
 const TRACK = `  vec2 cutS; vec4 cutT=track(vec2(vC.z,vB.y),cutS); if(cutT.r+cutT.b>.002){float close=ss(90.,18.,D);N=normalize(N-(T*cutS.x/max(length(vT),.2)+B*cutS.y)*close*1.25);wash=max(wash,cutT.r);}
 `;
-const CONTACT = `  // contact with the board, paddling bow V-ripples, and shade of the surfer
-  float shade=1.,wash=0.; if(uBD.z>.5&&D<7.){vec3 b=hullPt(vP);if(abs(b.y)<.7){float alongHull=b.x/uBD.x;
+// The outline of the board is cut per pixel, because the grid is far too coarse for a clean waterline. On the side of the buried rail
+// the water is allowed over the deck. Water is only removed where the same line of sight meets the board, so no hole shows past the rail.
+const CUTOUT = `  if(uBD.z>.5){vec3 b=hullPt(vP);float rl=railAt(b.x);if(b.y>-.07&&b.y<.32&&abs(b.x)<uBD.x&&abs(b.z)<rl-.003){
+    float over=ss(.05,.62,b.z*sign(uRailSide)/max(rl,.02))*ss(.05,.22,abs(uRailSide))*ss(.80,.30,b.x/uBD.x);vec3 e=(uBI*vec4(vP-cameraPosition,0.)).xyz;
+    vec2 q=b.xz+e.xz*clamp((.045+.135*pow(sat(b.x/uBD.x),2.7)-b.y)/(abs(e.y)<1e-3?1e-3:e.y),-1.,1.);if(b.y<mix(.32,.050,over)&&abs(q.x)<uBD.x&&abs(q.y)<railAt(q.x)-.012-.02*ss(.5,.95,q.x/uBD.x))discard;}}
+`;
+const CONTACT = `  // contact with the board, paddling bow V-ripples, and the shadows of the surfer and the boats
+  float shade=boatSun(vP),wash=0.; if(uBD.z>.5&&D<90.){vec3 b=hullPt(vP);if(abs(b.y)<.7&&dot(b.xz,b.xz)<14.){float alongHull=b.x/uBD.x;
     float rail=railAt(b.x);
     float gap=max(abs(b.z)-rail,abs(b.x)-uBD.x);
     float contact=ss(.26,.04,abs(b.y)) * ss(.85,.3,alongHull);
-    shade=mix(.23,1.,ss(-.04,.19,gap));
+    shade*=mix(.34,1.,ss(-.03,.16,gap));
     float edge=abs(b.z)-rail-max(0.,-.24-b.x)*.26;
-    float lace=ss(.14,.008,abs(edge-.03+.064*(n2.z-.5)));
+    // water piles up against the rail, breaks into fine lace and slides back along it
+    vec2 lq=vec2(b.x*.42+uT*(.25+1.5*uBD.w),b.z*1.1+.3*sign(b.z)); float frz=texture2D(tLace,lq*.55).g*.6+texture2D(tLace,lq.yx*1.7).r*.4;
+    float lace=ss(.075+.05*uBD.w,.0,abs(edge-.012-.05*uBD.w*(frz-.3)))*ss(.22,.62,frz+.25*uBD.w);
     float load=sat(.7+sign(b.z)*uRailSide*1.3);
-    wash=contact*ss(-1.68,-.68,alongHull)*lace*(.24+1.6*uBD.w)*load;
-    N=normalize(N+contact*lace*B*sign(b.z)*.30);
+    wash=contact*ss(-1.68,-.68,alongHull)*lace*(.30+1.5*uBD.w)*load;
+    N=normalize(N+contact*ss(.11,.0,abs(gap-.03))*B*sign(b.z)*(.16+.22*frz));
     // Subtle bow V-ripples and nose meniscus when paddling or spinning in the lineup
     if(uPaddle.x>.02||uPaddle.w>.05){
       vec3 bFwd=normalize(vec3(uBI[0][0],uBI[1][0],uBI[2][0]));
@@ -145,23 +165,23 @@ const CONTACT = `  // contact with the board, paddling bow V-ripples, and shade 
       }
     }
   }
-    vec3 c=vec3(uBI[0][1],uBI[1][1],uBI[2][1]); vec3 S=(uBI*vec4(uSunDir,0.)).xyz; float t=clamp(dot(-b.xz,S.xz)/max(dot(S.xz,S.xz),.02),0.,4.);vec3 q=b+S*t; shade*=1.-.55*ss(.42,.10,length(q.xz*vec2(.8,1.)))*step(q.y,1.6)*step(.0,t);}
+    if(dot(b,b)<60.)shade*=mix(.16,1.,riderSun(vP));}
 `;
 const FS = `
 #define SHADOWED 60.
-${COMMON}${SKY}${BATHY}${HULL}${BOIL}${TRAIL}
+${COMMON}${SKY}${BATHY}${HULL}${BOIL}${TRAIL}${CAST}${SLAB}
 uniform highp sampler2DArray tRipple;
 // Interpolate in time separately, so mip levels filter in space only.
 vec4 swell(vec2 q,float t){
   float i=mod(t*20.,40.);
   return mix(texture(tRipple,vec3(q,floor(i))),texture(tRipple,vec3(q,mod(floor(i)+1.,40.))),fract(i))-.5;
 }
-uniform vec4 uWind;uniform float uPeak;uniform vec3 uLand;uniform sampler2D tMountain;
+uniform vec4 uWind;${BREEZE}uniform float uPeak;uniform vec3 uLand;uniform sampler2D tMountain;
 uniform sampler2D tFo,tDi; uniform vec4 uFo; uniform float uT,uUnder,uMurk; uniform vec3 uTint; uniform sampler2D tN,tWW,tLace,tReef,tCau;
 varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB; varying vec4 vC; varying float vSilt; uniform vec4 uSilt;
 vec4 boil(vec2 q,float l,vec2 dx,vec2 dy){l=mod(l,32.);float a=floor(l);return mix(textureGrad(tBoil,vec3(q,a),dx,dy),textureGrad(tBoil,vec3(q,mod(a+1.,32.)),dx,dy),l-a);}
 void main(){
-  vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT); vec3 B=cross(T,N0);
+${CUTOUT}  vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT); vec3 B=cross(T,N0);
   float p=vA.x,ao=vA.z,xi=vB.z; vec2 uv=vB.xy; vec3 amb=mix(uHor,uZen,.55);
   float wall=ss(.27,.44,p)*ss(.84,.72,p)*ss(-.35,.0,xi)*ss(1.15,.75,xi);
   float curt=ss(-.52,-.36,xi)*ss(.0,-.10,xi)*ss(.45,.55,p)*ss(.86,.74,p)*vB.w; // outside of the falling lip
@@ -194,6 +214,10 @@ void main(){
   sl*=mix(.41+rough,.43+.43*rough,pitch)*mix(.07,1.,live);
   sl+=along*(longR.xy*vec2(.83,1.12)+.56*crossSea*shortR.xy)*energy;
   sl+=vec2(rib.x*.24,rib.y*.48)*pitch*mix(.16,1.,live);
+  // wind on the lip: short ripples lying along the crest offshore, confused chop onshore, nothing on a glassy day
+  float lipTop=ss(-1.0,-.4,xi)*ss(.30,.02,xi)*ss(.18,.36,p)*vB.w,off=offshore(),on=onshore();
+  if(lipTop>.01&&off+on>.01){vec2 r1=texture2D(tN,uv*vec2(.46,.10)+vec2(uT*.34,uT*.02)).xy-.5,r2=texture2D(tN,uv*vec2(.21,.17)-vec2(uT*.05,uT*.03)).yx-.5;
+    sl+=(vec2(r1.x*1.25,r1.y*.35)*off+(r2*1.5+r1*.6)*on)*lipTop*ss(140.,30.,D);}
   // Ripples too small to resolve become roughness instead of speckle.
   float far=ss(6.,120.,D),sigma=(.03+.10*rough*live)*far+.02*live; sl*=(1.-.72*far)/(1.+D*.0045);
   vec3 N=normalize(N0-T*sl.x-B*sl.y);
@@ -201,26 +225,27 @@ void main(){
   float dB=bathy(vP.xz),d0=max(dB+vP.y,.15);
 ${CONTACT}${TRACK}  // ---- foam coverage: how much of the surface is aerated here ----
   // foam lives in the fluid solver (foam.js). The lace is drawn through two overlapping generations of drift, so it stretches and curls with the flow
-  vec2 fq=(vec2(vC.z,uv.y)-uFo.xy)*uFo.z,fm=min(fq,1.-fq); float fe=ss(0.,.05,min(fm.x,fm.y)); vec4 F=texture2D(tFo,fq)*fe,di=texture2D(tDi,fq)*fe; F.g=max(F.g,cutT.b*.8);
+  vec2 fq=(vec2(vC.z,uv.y)-uFo.xy)*uFo.z,fm=min(fq,1.-fq); float fe=ss(0.,.05,min(fm.x,fm.y)); vec4 F=texture2D(tFo,fq)*fe,di=texture2D(tDi,fq)*fe; float skin=slabSkin(xi,p)*vB.w; F.r*=1.-.88*skin; F.g*=1.-.7*skin; F.g=max(F.g,cutT.b*.8);
   float g1=1.-abs(uFo.w*2.-1.),g2=1.-g1,gk=1./sqrt(g1*g1+g2*g2); vec2 ua=uv-di.xy,ub=uv-di.zw+vec2(5.3,2.1); float D1=.5-.5*gk;
   vec3 la=(texture2D(tLace,ua/10.5).rgb*g1+texture2D(tLace,ub/10.5).rgb*g2)*gk+D1,
     lb=(texture2D(tLace,ua.yx/3.3+.37).rgb*g1+texture2D(tLace,ub.yx/3.3+.37).rgb*g2)*gk+D1;
   float stk=texture2D(tLace,uv*vec2(.040,.30)).r;
-  float cov=vA.y*vB.w;
+  float cov=vA.y*vB.w*(1.-.75*skin),clean=1.-unbroken(xi,p,vB.w),broke=ss(.44,.52,p); // clean: 0 where the wave has not broken
+  F*=clean; F.g=max(F.g,cutT.b*.8);
   // Compressed ripples and folding edges trap air. Keep a translucent
   // scattering fringe on the falling sheet before it turns opaque.
   float rim=ss(.41,.49,p)*ss(.81,.67,p)*ss(.116,.016,abs(xi+.108-.039*ss(.44,.59,p)))*vB.w;
-  float aerate=vFold.x*(.37+.63*vFold.y)*sat(vB.w);
+  float aerate=vFold.x*(.37+.63*vFold.y)*sat(vB.w)*(1.-.6*skin); rim*=1.-.55*skin;
   vec3 plume=texture2D(tLace,(uv+.17*longR.xy)*vec2(.71,1.64)).rgb;
   float sprayLine=ss(.14,.77,aerate+.35*rim)*ss(.36,.77,plume.g+.57*focus);
   float lace=ss(.4,.77,la.g*.42+lb.r*.58+focus*.55);
   cov=max(cov*(1.-.31*rim),rim*(.51+.50*lace)+sprayLine*.39*mix(.45,1.,live));
-  cov=max(cov,ss(.20,.55,focus+.21*(lb.g-.5))*pitch*.56*live);
-  float froth=ss(.1,.55,p)*ss(.65,.48,p)*ss(.2,-.13,xi)*ss(-.68,-.23,xi);
-  cov=max(cov,froth*(.22+.30*rough)*ss(.27,.74,stk)*mix(.3,1.,live));
+  cov=max(cov,ss(.20,.55,focus+.21*(lb.g-.5))*pitch*.56*live*broke);
+  float froth=mix(broke,ss(.33,.47,p),on)*ss(.65,.48,p)*ss(.2,-.13,xi)*ss(-.68,-.23,xi);
+  cov=max(cov,froth*(.10+.40*on+.10*off)*mix(ss(.27,.74,stk),ss(.38,.66,la.r*.5+lb.g*.5),on)*live);
   float streak=ss(.49,.95,stk*.72+lb.g*.28);
-  float drawn=mix(.12,1.,live); cov=max(cov,streak*wall*ss(.5,.66,p)*.54*drawn); cov=max(cov,mix(vC.x*(.70+.35*(n1.z-.5)),F.r*.98,fe)); cov=max(cov,wall*ss(.55,1.,stk*.7+la.b*.12+lb.g*.25)*.36*ss(.3,.5,p)*drawn); cov=max(cov,curt*(.26+.56*stk+.30*lace)); cov=max(cov,wash*(.45+.4*lb.g));
-  if(dB<14.&&live>.02)cov=max(cov,live*.30*ss(.42,.85,textureLod(tLace,uv/67.,2.).r)*ss(14.,5.,dB)*(1.-ss(.2,.36,p)));
+  float drawn=mix(.12,1.,live); cov=max(cov,streak*wall*ss(.5,.66,p)*.54*drawn); cov=max(cov,mix(vC.x*clean*(.70+.35*(n1.z-.5)),F.r*.98,fe)); cov=max(cov,wall*ss(.55,1.,stk*.7+la.b*.12+lb.g*.25)*.36*broke*drawn); cov=max(cov,uFam>1.?slabFoam(xi,p,stk,lb.g)*vB.w:curt*(.26+.56*stk+.30*lace)); cov=max(cov,wash*(.45+.4*lb.g));
+  if(dB<14.&&live>.02)cov=max(cov,clean*ss(.7,1.3,uWind.z)*.30*ss(.42,.85,textureLod(tLace,uv/67.,2.).r)*ss(14.,5.,dB)*(1.-ss(.2,.36,p)));
   float churn=max(F.b,ss(.62,.80,p)*vB.w*ss(.4,.9,vA.y)),milk=sat(max(F.g,vA.y*vB.w));
   float body=ss(.60,.97,cov),web=la.r*.60+lb.g*.40,foam=0.,ca=1.; vec3 fc=vec3(0.),Hh=normalize(V+uSunDir);
   if(cov>.02){
@@ -298,8 +323,9 @@ ${CONTACT}${TRACK}  // ---- foam coverage: how much of the surface is aerated he
     vec3 daylight=sky*1.19+uSunCol*(.10+.62*pow(sat(dot(bounce,uSunDir)),18.));
     vec3 otherSide=(amb+.35*uSunCol)*vec3(.017,.31,.31)*(.34+caustic);
     refl=mix(refl,mix(otherSide,daylight,aperture),tube*.93);
+    float seen=0.; {vec3 Rc=reflect(-V,normalize(mix(N0,N,.55)));vec4 k=bodyRay(vP,Rc,.03+.05*rough)*.85;refl=refl*(1.-k.a)+k.rgb*.55;seen=k.a*.26;Rc=reflect(-V,normalize(mix(N0,N,.45)));k=boatRay(vP,Rc,.05+.06*rough)*.9;refl=refl*(1.-k.a)+k.rgb*(amb*.50+uSunCol*.05);seen=max(seen,k.a*.50);}
     float F=.0204+.9796*pow(1.-nv,5.*exp(-2.69*sigma))/(1.+22.7*pow(sigma,1.5));
-    F+=.115*wall*open*pow(1.-nv,1.6); F*=mix(1.,.72,ss(20.,220.,D))*mix(.5,1.,shade);
+    F+=.115*wall*open*pow(1.-nv,1.6); F*=mix(1.,.72,ss(20.,220.,D))*mix(.5,1.,shade); F=max(F,seen); // what stands in the water shows in it even where the sky barely does
     col=mix(refr,refl,F);
     // Grazing light returned by the other surface of the lip, including
     // warm light near the critical angle between water and the air pocket.
@@ -322,10 +348,15 @@ ${CONTACT}${TRACK}  // ---- foam coverage: how much of the surface is aerated he
     col=mix(col,amb*vec3(.20,.48,.51),.17*haze);
   } else {
     // looking up from below: the bright circle overhead, mirror-like water around it
-    vec3 n=-normalize(mix(N0,N,.45)); vec3 Rf=refract(-V,n,1.333); vec3 teal=mix(vec3(.02,.20,.24)*uTint,uSilt.rgb*1.6,uSilt.w)*(uSunCol*.3+amb); float k=ss(.0,.30,dot(Rf,N0))*step(.001,dot(Rf,Rf)); vec3 s=dot(Rf,Rf)>.001?skyLod(normalize(vec3(Rf.x,abs(Rf.y)+.05,Rf.z)),2.5)*.9+uSunCol*4.*pow(sat(dot(normalize(Rf+1e-5),uSunDir)),220.):teal;
+    vec3 n=-normalize(mix(N0,N,uUnder>1.5?.26:.45)); vec3 Rf=refract(-V,n,1.333); vec3 teal=mix(vec3(.02,.20,.24)*uTint,uSilt.rgb*1.6,uSilt.w)*(uSunCol*.3+amb); float k=ss(.0,uUnder>1.5?.55:.30,-dot(Rf,n))*step(.001,dot(Rf,Rf)); vec3 s=dot(Rf,Rf)>.001?skyLod(normalize(vec3(Rf.x,abs(Rf.y)+.05,Rf.z)),2.5)*.9+uSunCol*4.*pow(sat(dot(normalize(Rf+1e-5),uSunDir)),220.):teal;
+    if(k>.0&&uUnder<1.5){vec4 b=bodyRay(vP,normalize(Rf),.03);s=s*(1.-b.a)+b.rgb*.12;}
     float Fr=1.-k*(1.-pow(1.-sat(abs(dot(V,n))),4.)); col=mix(s,teal,Fr); col*=.55+.9*n1.z; col=mix(col,uUnder>.5?teal*(.42+.75*ca*ca+.25*n1.x):max(fc,vec3(.86,.90,.92)*(uSunCol*.20+amb*.62)*(.72+.28*ca)),foam*.92);
+    if(uUnder>1.5){ // a camera inside the wave. The face glows like a window, and the surfer stands in it as a dark, rippling shape joined to the board
+      vec3 lit=amb*.62+uSunCol*.24,milk=mix(lit*vec3(.86,.97,.96),lit,.5); col=mix(col,milk,(.26*k+.20*ss(.25,.55,p)*ss(1.1,.3,abs(xi-.25)))*(1.-.55*uSilt.w));
+      col=mix(col,milk*(.62+.38*n1.z),max(foam*.55,sat(cutT.r)*.9)); vec4 b=bodyRay(vP,normalize(-V-T*sl.x*.30-B*sl.y*.30),.02); col=mix(col,vec3(.004,.016,.022)*lit+b.rgb*.05,b.a*.97);
+    }
   }
-  if(uUnder>.5){vec3 uc=mix(vec3(.008,.11,.145)*uTint,uSilt.rgb,uSilt.w)*(uSunCol*.35+amb); col=mix(uc,col,exp(-D*(.13+.9*uSilt.w))); col=mix(col,vec3(.30,.52,.55)*(uSunCol*.20+amb*.32)*(.6+.8*sat(-V.y)),(1.-exp(-D*uMurk*3.2))*ss(.02,.3,uMurk));}
+  if(uUnder>.5){vec3 uc=mix(vec3(.008,.11,.145)*uTint,uSilt.rgb,uSilt.w)*(uSunCol*.35+amb); col=mix(uc,col,exp(-D*(uUnder>1.5?.042+.30*uSilt.w:.13+.9*uSilt.w))); col=mix(col,vec3(.30,.52,.55)*(uSunCol*.20+amb*.32)*(.6+.8*sat(-V.y)),(1.-exp(-D*uMurk*3.2))*ss(.02,.3,uMurk));}
   else {float fo=1.-exp(-D/3800.); col=mix(col,uHor*.93,fo*fo*.96+fo*.04);}
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
@@ -334,11 +365,11 @@ ${CONTACT}${TRACK}  // ---- foam coverage: how much of the surface is aerated he
 // The same water for a standalone headset, at well under half the cost. Reflections come from one prefiltered cube of sky and land (sun.js),
 // broad terms arrive from the grid, and small ripples and foam use one or two reads where the full shader blends several.
 const FS_LITE = `${COMMON}${HULL}${TRAIL}
-uniform highp sampler2DArray tRipple,tBoil; uniform samplerCube tEnv; uniform vec4 uWind,uFo; uniform float uT,uUnder,uMurk;
+uniform highp sampler2DArray tRipple,tBoil; uniform samplerCube tEnv; uniform vec4 uWind,uFo; ${BREEZE}uniform float uT,uUnder,uMurk;
 uniform vec3 uTint,uSunDir,uSunCol,uHor,uZen; uniform sampler2D tFo,tDi,tN,tWW,tLace,tReef,tCau;
-varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB,vC,vM,vE; varying float vSilt; uniform vec4 uSilt;
+${CAST}${SLAB}varying vec3 vP,vN,vT,vTube; varying vec2 vFold; varying vec4 vA,vB,vC,vM,vE; varying float vSilt; uniform vec4 uSilt;
 void main(){
-  vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT),B=cross(T,N0),amb=mix(uHor,uZen,.55);
+${CUTOUT}  vec3 V=cameraPosition-vP; float D=length(V); V/=D; vec3 N0=normalize(vN),T=normalize(vT),B=cross(T,N0),amb=mix(uHor,uZen,.55);
   float p=vA.x,ao=vA.z,xi=vB.z,wall=vM.x,curt=vM.y,tube=vM.z,rim=vM.w,pitch=max(wall,curt),dB=vE.x; vec2 uv=vB.xy;
   vec2 air=normalize(uWind.xy); mat2 along=mat2(air,vec2(-air.y,air.x)); vec2 st=uv*along; float rough=uWind.z,live=ss(.04,.60,uWind.z);
   vec3 n1=texture2D(tN,st/12.-uT*vec2(.155,.024)).xyz,n2=n1.yzx;
@@ -347,19 +378,23 @@ void main(){
   vec4 longR=mix(texture(tRipple,vec3(flow*vec2(.25,.365),fk)),texture(tRipple,vec3(flow*vec2(.25,.365),mod(fk+1.,40.))),tk-fk)-.5;
   float breeze=mix(.045,1.,live),energy=((.16+.38*rough)+pitch*(.70+.20*rough)*(.61+.78*n1.z))*breeze,focus=longR.z*1.25*mix(.10,1.,live);
   vec2 sl=along*(n1.xy-.5)*.62*mix(.41+rough,.43+.43*rough,pitch)*mix(.07,1.,live)+along*(longR.xy*vec2(.95,1.25))*energy+vec2(rib.x*.24,rib.y*.48)*pitch*mix(.16,1.,live);
+  // wind on the lip: short ripples lying along the crest offshore, confused chop onshore, nothing on a glassy day
+  float lipTop=ss(-1.0,-.4,xi)*ss(.30,.02,xi)*ss(.18,.36,p)*vB.w,off=offshore(),on=onshore();
+  if(lipTop>.01&&off+on>.01){vec2 r1=texture2D(tN,uv*vec2(.46,.10)+vec2(uT*.34,uT*.02)).xy-.5,r2=texture2D(tN,uv*vec2(.21,.17)-vec2(uT*.05,uT*.03)).yx-.5;
+    sl+=(vec2(r1.x*1.25,r1.y*.35)*off+(r2*1.5+r1*.6)*on)*lipTop*ss(140.,30.,D);}
   float far=ss(6.,90.,D),sigma=(.03+.10*rough*live)*far+.02*live; sl*=(1.-.78*far)/(1.+D*.0045);
   vec3 N=normalize(N0-T*sl.x-B*sl.y);
   if(gl_FrontFacing){float over=.55*min(max(dot(N0,V),0.),.22)+.012-dot(N,V);N=normalize(N+V*.5*(over+sqrt(over*over+.012)));}
 ${CONTACT}${TRACK}  // ---- foam
-  vec2 fq=(vec2(vC.z,uv.y)-uFo.xy)*uFo.z,fm=min(fq,1.-fq); float fe=ss(0.,.05,min(fm.x,fm.y)); vec4 F=texture2D(tFo,fq)*fe,di=texture2D(tDi,fq)*fe; F.g=max(F.g,cutT.b*.8);
+  vec2 fq=(vec2(vC.z,uv.y)-uFo.xy)*uFo.z,fm=min(fq,1.-fq); float fe=ss(0.,.05,min(fm.x,fm.y)); vec4 F=texture2D(tFo,fq)*fe,di=texture2D(tDi,fq)*fe; float skin=slabSkin(xi,p)*vB.w; F.r*=1.-.88*skin; F.g*=1.-.7*skin; F.g=max(F.g,cutT.b*.8);
   float g1=1.-abs(uFo.w*2.-1.),g2=1.-g1,gk=1./sqrt(g1*g1+g2*g2); vec2 ua=uv-di.xy,ub=uv-di.zw+vec2(5.3,2.1);
   vec3 la=(texture2D(tLace,ua/8.).rgb*g1+texture2D(tLace,ub/8.).rgb*g2)*gk+.5-.5*gk; float stk=texture2D(tLace,uv*vec2(.040,.30)).r;
-  float drawn=mix(.12,1.,live),lace=ss(.4,.77,la.g*.5+la.r*.5+focus*.55),cov=vA.y*vB.w;
-  float torn=ss(.14,.77,vFold.x*(.37+.63*vFold.y)*sat(vB.w)+.35*rim)*ss(.36,.77,stk+.57*focus);
+  float drawn=mix(.12,1.,live),lace=ss(.4,.77,la.g*.5+la.r*.5+focus*.55),cov=vA.y*vB.w*(1.-.75*skin),clean=1.-unbroken(xi,p,vB.w),broke=ss(.44,.52,p); F*=clean; F.g=max(F.g,cutT.b*.8); rim*=1.-.55*skin;
+  float torn=ss(.14,.77,vFold.x*(.37+.63*vFold.y)*sat(vB.w)*(1.-.6*skin)+.35*rim)*ss(.36,.77,stk+.57*focus);
   cov=max(cov*(1.-.31*rim),rim*(.51+.50*lace)+torn*.39*mix(.45,1.,live));
-  cov=max(cov,max(ss(.20,.55,focus+.21*(la.b-.5))*pitch*.56*live,vE.z*(.22+.30*rough)*ss(.27,.74,stk)*mix(.3,1.,live)));
-  cov=max(cov,max(mix(vC.x*(.70+.35*(n1.z-.5)),F.r*.98,fe),wall*ss(.55,1.,stk*.7+la.b*.36)*.36*drawn));
-  cov=max(cov,max(curt*(.26+.56*stk+.30*lace),wash*(.45+.4*la.g)));
+  cov=max(cov,max(ss(.20,.55,focus+.21*(la.b-.5))*pitch*.56*live*broke,vE.z*(.10+.40*on+.10*off)*mix(ss(.27,.74,stk),ss(.38,.66,la.r*.5+la.g*.5),on)*live));
+  cov=max(cov,max(mix(vC.x*clean*(.70+.35*(n1.z-.5)),F.r*.98,fe),wall*ss(.55,1.,stk*.7+la.b*.36)*.36*broke*drawn));
+  cov=max(cov,max(uFam>1.?slabFoam(xi,p,stk,la.g)*vB.w:curt*(.26+.56*stk+.30*lace),wash*(.45+.4*la.g)));
   float body=ss(.60,.97,cov),foam=0.; vec3 fc=vec3(0.),Hh=normalize(V+uSunDir);
   if(cov>.03){
     float churn=sat(max(F.b,vE.y)),mv=step(.5,vE.y+(la.g-.5)*.5); vec3 w3p=vec3(vP.x-vC.w,vP.y,vP.z),an=abs(N0),px=dFdx(vP),py=dFdy(vP);
@@ -399,7 +434,8 @@ ${CONTACT}${TRACK}  // ---- foam
     // ---- reflection
     vec3 R=reflect(-V,normalize(mix(N0,N,.86+.14*pitch))); float open=ss(.35,.95,R.z*vC.y),vis=mix(max(ao,open*.8),1.,ss(.5,.95,ao)),up=ss(-.40,.12,R.y);
     vec3 sky=textureLod(tEnv,vec3(R.x,abs(R.y),R.z),clamp(.3+rough*1.6+D*.018,0.,4.)).rgb; vec3 refl=mix(wb*light*1.3+sss*.5,sky,up*vis);
-    float F0=.0204+.9796*pow(1.-nv,5.*exp(-2.69*sigma))/(1.+22.7*sigma*sqrt(sigma))+.115*wall*open*(1.-nv); F0*=mix(1.,.72,ss(20.,220.,D))*mix(.5,1.,shade);
+    float seen=0.; if(D<60.||vBoat<24.){vec3 Rc=reflect(-V,normalize(mix(N0,N,.55)));vec4 k=bodyRay(vP,Rc,.03+.05*rough)*.85;refl=refl*(1.-k.a)+k.rgb*.55;seen=k.a*.26;Rc=reflect(-V,normalize(mix(N0,N,.45)));k=boatRay(vP,Rc,.05+.06*rough)*.9;refl=refl*(1.-k.a)+k.rgb*(amb*.50+uSunCol*.05);seen=max(seen,k.a*.50);}
+    float F0=.0204+.9796*pow(1.-nv,5.*exp(-2.69*sigma))/(1.+22.7*sigma*sqrt(sigma))+.115*wall*open*(1.-nv); F0*=mix(1.,.72,ss(20.,220.,D))*mix(.5,1.,shade); F0=max(F0,seen);
     if(tube>.01){ // daylight from the mouth, seen in the far wall and the roof
       float axis=R.z*vC.y; vec2 qe=(vTube.xy+max(.32,vTube.z+.28)*R.xy/max(.15,axis)-vec2(.54,.41))*vec2(1.42,2.12); float ap=ss(1.19,.56,length(qe))*ss(.24,.84,axis),ca2=ss(.03,.86,1.7*focus+longR.w*live+.25);
       vec3 day=sky*1.19+uSunCol*(.10+.62*pow(sat(dot(R,uSunDir)),18.)),white=amb*.73+uSunCol*.68; refl=mix(refl,mix((amb+.35*uSunCol)*vec3(.017,.31,.31)*(.34+ca2),day,ap),tube*.93);
@@ -413,11 +449,15 @@ ${CONTACT}${TRACK}  // ---- foam
     col=mix(col,max(fc+sss*.42*(1.-body*.6),col*.47),foam); col=mix(col,(amb*.73+uSunCol*.68)*(.29+.36*lace),sat(.40*rim*lace+.70*torn*ss(.36,.77,la.g)));
     col=mix(col,amb*vec3(.20,.48,.51),.17*ss(2.,30.,D)*wall*ss(.45,.67,p));
   } else { // looking up from below
-    vec3 n=-normalize(mix(N0,N,.45)),Rf=refract(-V,n,1.333),teal=mix(vec3(.02,.20,.24)*uTint,uSilt.rgb*1.6,uSilt.w)*(uSunCol*.3+amb); float in2=dot(Rf,Rf),k=ss(.0,.30,dot(Rf,N0))*step(.001,in2);
-    vec3 s=in2>.001?textureLod(tEnv,vec3(Rf.x,abs(Rf.y)+.05,Rf.z),1.).rgb*.9+uSunCol*4.*pow(sat(dot(normalize(Rf+1e-5),uSunDir)),220.):teal; float Fr=1.-k*(1.-pow(1.-sat(abs(dot(V,n))),4.));
+    vec3 n=-normalize(mix(N0,N,uUnder>1.5?.26:.45)),Rf=refract(-V,n,1.333),teal=mix(vec3(.02,.20,.24)*uTint,uSilt.rgb*1.6,uSilt.w)*(uSunCol*.3+amb); float in2=dot(Rf,Rf),k=ss(.0,uUnder>1.5?.55:.30,-dot(Rf,n))*step(.001,in2);
+    vec3 s=in2>.001?textureLod(tEnv,vec3(Rf.x,abs(Rf.y)+.05,Rf.z),1.).rgb*.9+uSunCol*4.*pow(sat(dot(normalize(Rf+1e-5),uSunDir)),220.):teal; if(k>.0&&uUnder<1.5){vec4 b=bodyRay(vP,normalize(Rf),.03);s=s*(1.-b.a)+b.rgb*.12;} float Fr=1.-k*(1.-pow(1.-sat(abs(dot(V,n))),4.));
     col=mix(mix(s,teal,Fr)*(.55+.9*n1.z),uUnder>.5?teal*(.92+.25*n1.x):max(fc,vec3(.80,.84,.86)*(uSunCol*.20+amb*.62)),foam*.92);
+    if(uUnder>1.5){ // a camera inside the wave. The face glows like a window, and the surfer stands in it as a dark, rippling shape joined to the board
+      vec3 lit=amb*.62+uSunCol*.24,milk=mix(lit*vec3(.86,.97,.96),lit,.5); col=mix(col,milk,(.26*k+.20*ss(.25,.55,p)*ss(1.1,.3,abs(xi-.25)))*(1.-.55*uSilt.w));
+      col=mix(col,milk*(.62+.38*n1.z),max(foam*.55,sat(cutT.r)*.9)); vec4 b=bodyRay(vP,normalize(-V-T*sl.x*.30-B*sl.y*.30),.02); col=mix(col,vec3(.004,.016,.022)*lit+b.rgb*.05,b.a*.97);
+    }
   }
-  if(uUnder>.5){vec3 uc=mix(vec3(.008,.11,.145)*uTint,uSilt.rgb,uSilt.w)*(uSunCol*.35+amb); col=mix(uc,col,exp(-D*(.13+.9*uSilt.w))); col=mix(col,vec3(.30,.52,.55)*(uSunCol*.20+amb*.32)*(.6+.8*sat(-V.y)),(1.-exp(-D*uMurk*3.2))*ss(.02,.3,uMurk));}
+  if(uUnder>.5){vec3 uc=mix(vec3(.008,.11,.145)*uTint,uSilt.rgb,uSilt.w)*(uSunCol*.35+amb); col=mix(uc,col,exp(-D*(uUnder>1.5?.042+.30*uSilt.w:.13+.9*uSilt.w))); col=mix(col,vec3(.30,.52,.55)*(uSunCol*.20+amb*.32)*(.6+.8*sat(-V.y)),(1.-exp(-D*uMurk*3.2))*ss(.02,.3,uMurk));}
   else {float fo=1.-exp(-D/3800.); col=mix(col,uHor*.93,fo*fo*.96+fo*.04);}
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
@@ -455,10 +495,10 @@ export class Ocean {
     // columns bunch up through the folding part of the two nearest waves
     let a = null, b = null; for (const w of waves.list) { const d = Math.abs(w.x - px); if (!a || d < Math.abs(a.x - px)) { b = a; a = w; } else if (!b || d < Math.abs(b.x - px)) b = w; } const near = b ? [a, b] : [a];
     let m = 0; const P = this.probe; for (const r of this.rel) P[m++] = px + r; for (const w of near) for (let i = -40; i <= 40; i++) P[m++] = w.x + i / 40 * 1.6 * w.H;
-    this.spread(this.gx, NX, -4200, 720, m, x => { let d = 1 / (.30 + .115 * Math.abs(x - px)); for (const w of near) { const u = (x - w.x) / w.H, b = Math.exp(-(((u - .12) / .62) ** 4)); if (b > .01) d = Math.max(d, b / (.0125 * w.H + .0048 * Math.abs(px - w.x))); if (u > .4 && u < 3) d = Math.max(d, 1 / (.045 * w.H + .006 * Math.abs(px - w.x))); } return d; });
+    this.spread(this.gx, NX, -4200, 720, m, x => { let d = 1 / (.15 + .125 * Math.abs(x - px)); for (const w of near) { const u = (x - w.x) / w.H, b = Math.exp(-(((u - .12) / .62) ** 4)); if (b > .01) d = Math.max(d, b / (.0125 * w.H + .0048 * Math.abs(px - w.x))); if (u > .4 && u < 3) d = Math.max(d, 1 / (.045 * w.H + .006 * Math.abs(px - w.x))); } return d; });
     // rows bunch up around the surfer, and along the stretch of crest where the lip is folding over
     m = 0; for (const r of this.rel) P[m++] = pz + r; for (let i = 0; i <= 60; i++) P[m++] = a.zb + a.dir * a.H * (1.4 - i / 60 * 5.4);
     const dx = Math.abs(a.x - px) * .5, live = a.fade * a.S;
-    this.spread(this.gz, NZ, -3300 + pz, 3300 + pz, m, z => { const D = Math.abs(z - pz), n = 1 / (D < 110 ? .13 + .036 * D : 4.1 + .3 * (D - 110)), q = (z - a.zb) * a.dir / a.H, k = Math.exp(-(((q + 1.1) / 2.1) ** 4)) * live; return k > .01 ? Math.max(n, k / (.013 * a.H + .011 * Math.hypot(D, dx))) : n; });
+    this.spread(this.gz, NZ, -3300 + pz, 3300 + pz, m, z => { const D = Math.abs(z - pz), n = 1 / (D < 110 ? .085 + .0365 * D : 4.1 + .3 * (D - 110)), q = (z - a.zb) * a.dir / a.H, k = Math.exp(-(((q + 1.1) / 2.1) ** 4)) * live; return k > .01 ? Math.max(n, k / (.013 * a.H + .011 * Math.hypot(D, dx))) : n; });
   }
 }

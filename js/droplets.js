@@ -34,7 +34,7 @@ const FULL = 'void main(){gl_Position=vec4(position.xy,0.,1.);}';
 // ---------- parcels ----------
 const STEP = `${COMMON}${WAVE}${FIELD}${SEAMAP}
 layout(location=0) out highp vec4 oP; layout(location=1) out highp vec4 oV; layout(location=2) out highp vec4 oM;
-uniform highp sampler2D tPos,tVel,tMat; uniform sampler2D tAir; uniform float uDt,uSeed; uniform vec3 uFrame; uniform int uHero,uReset;
+uniform highp sampler2D tPos,tVel,tMat; uniform sampler2D tAir; uniform float uDt,uSeed; uniform vec3 uFrame; uniform int uHero,uReset; uniform float uRise; // height of the splash under the lip, in wave heights
 uvec4 pcg(uvec4 v){v=v*1664525u+1013904223u;v.x+=v.y*v.w;v.y+=v.z*v.x;v.z+=v.x*v.y;v.w+=v.y*v.z;v^=v>>16u;v.x+=v.y*v.w;v.y+=v.z*v.x;v.z+=v.x*v.y;v.w+=v.y*v.z;return v;}
 vec4 rnd(uint k){return vec4(pcg(uvec4(uvec2(gl_FragCoord.xy),uint(uSeed),k))>>8u)/16777216.;}
 float hn(vec2 i){return fract(sin(dot(i,vec2(12.9898,78.233)))*43758.5453);}
@@ -48,17 +48,23 @@ void main(){
   if(a.w>0.){
     vec3 P=a.xyz,V=b.xyz,q=(P-uO)/uL; float r=max(m.x,2e-5),in0=inside(q);
     vec3 wind=vec3(uWind.x,0.,uWind.y)*(.45+.55*ss(0.,.8*H,P.y)),u=mix(wind,vol(tAir,q).xyz,in0);
+    // the wind leaves the wave at its sharp crest and sails on over the hollow behind it, which the grid is too coarse to show
+    if(floor(b.w)==3.&&uWind.x<0.){float x=(P.x-Q.x-wobv(w,P.z))/H,over=offshore()*ss(-4.5,-2.,x)*ss(1.75,1.15,P.y/H);u.y=mix(u.y,(c-uWind.x)*(.03+.30*ss(-1.1,.1,x)),over);u.x=mix(u.x,mix(c,uWind.x,mix(.75,.45,ss(-1.5,0.,x))),over*.7);}
     // eddies smaller than a grid cell
     float gust=.05*length(u-V)+.035*length(u)+.02*G; u+=gust*(swirl(P*(5.2/H)+vec3(uT*1.3,uT*.7,-uT))+.6*swirl(P.zxy*(17./H)-vec3(uT*2.7,uT*3.1,uT*2.2)));
+    // the splash goes up as sheets and packed clumps. The air gets hold of the drops one by one only as those come apart near the top
+    float loose=floor(b.w)==1.?mix(.10,1.,ss(.35,1.7,m.w/T)):1.;
     // drag on a sphere (Schiller-Naumann), solved implicitly so a fine drop simply takes the speed of the air
-    vec3 rel=u-V; float s=length(rel)+1e-3,Re=2.*r*s/1.5e-5,Cd=max(24./Re*(1.+.15*pow(Re,.687)),.44),k=.375*Cd*.00117*s/r;
+    vec3 rel=u-V; float s=length(rel)+1e-3,Re=2.*r*s/1.5e-5,Cd=max(24./Re*(1.+.15*pow(Re,.687)),.44),k=.375*Cd*.00117*s/r*loose;
     V=(V+dt*(k*u+vec3(0.,-9.81,0.)))/(1.+dt*k);
     // the air tears a drop apart when its push beats surface tension: Weber number over 12
-    float We=1.2*s*s*2.*r/.072; if(We>12.){float rs=.55*12.*.072/(2.4*s*s),tb=2.*r/s*29.6*3.8;r=mix(min(rs,r),r,exp(-dt/tb));}
-    m.y+=dt*(.034*s+.022*G*exp(-m.w*1.5)+.07); m.x=r; m.w+=dt; P+=(V-uFrame)*dt; a.w=max(a.w-dt,0.);
+    float We=1.2*s*s*2.*r/.072; if(We>12.){float rs=.55*12.*.072/(2.4*s*s),tb=2.*r/s*29.6*3.8/loose;r=mix(min(rs,r),r,exp(-dt/tb));}
+    // a veil spreads slowly, so it keeps its streaks
+    m.y+=dt*(.034*s+.022*G*exp(-m.w*1.5)+.07)*(floor(b.w)==3.?.42:1.); m.x=r; m.w+=dt; P+=(V-uFrame)*dt; a.w=max(a.w-dt,0.);
     // landing
     vec2 h=sea(P.xz); bool roof=h.y-h.x>.22*H; float lip=.07*H;
     bool wet=P.y<h.x||(!roof&&P.y<h.y)||(roof&&P.y<h.y&&P.y>h.y-lip&&m.w>.22);
+    if(wet&&floor(b.w)==1.&&V.y>0.&&m.w<T*1.6){wet=false;if(!roof)P.y=max(P.y,h.y+.01);} // on its way up the splash bursts through what is left of the lip and rides over the foam in front of it
     if(wet&&a.w>0.){vec4 e=rnd(9u); float top=P.y<h.x+.05*H||!roof?max(h.x,roof?h.x:h.y):h.y;
       if(m.w>.12&&V.y<-3.&&r>.0009&&e.x<.42&&!roof){ // a heavy drop throws up a smaller crown
         P.y=top+.02;V=vec3(V.x*.45+(e.y-.5)*2.4,-V.y*(.16+.26*e.z),V.z*.45+(e.w-.5)*2.4);m.x=r*.55;m.z*=.25;m.y*=.62;m.w=.13;}
@@ -68,32 +74,33 @@ void main(){
   }
   else if(slot>=${OWN}){
     // ---------- free slot: try to tear a new parcel off the wave
-    vec4 e=rnd(1u),f=rnd(2u),g=rnd(3u); float id=fract(float(slot)*.6180339887),spit=uW2[w].w; int kind=id<.17?0:id<.60?1:id<.77?2:id<.89?3:4;
-    float live=uW1[w].x*uW2[w].x; vec3 P=vec3(0.),V=vec3(0.); float r=.001,sp=.1,tau=0.,life=2.,go=0.,zeta;
-    zeta=kind==0?mix(.12,-1.0,e.x):kind==1?-.72-2.5*e.x*e.x:kind==2?mix(-1.7,-6.5,e.x):kind==3?mix(1.5,-2.1,e.x):mix(-.75,-3.3,e.x);
+    vec4 e=rnd(1u),f=rnd(2u),g=rnd(3u); float id=fract(float(slot)*.6180339887),spit=uW2[w].w,off=offshore(); int kind=id<.17?0:id<.60-.10*off?1:id<.77-.17*off?2:id<.89?3:4; // an offshore wind needs more of the parcels for the crest
+    float live=uW1[w].x*uW2[w].x,big=ss(.42,1.12,uRise); vec3 P=vec3(0.),V=vec3(0.); float r=.001,sp=.1,tau=0.,life=2.,go=0.,zeta;
+    zeta=kind==0?mix(.12,-1.0,e.x):kind==1?-.72-mix(2.3,3.6,big)*e.x*e.x:kind==2?mix(-1.7,-6.5,e.x):kind==3?mix(1.5,-2.6,e.x):mix(-.75,-3.3,e.x);
     float z=Q.y+dir*zeta*H,p=phs(w,z),h=hsv(w,z),x0=Q.x+wobv(w,z),tip=edgeXi(p),t=uT/T;
     // jets, not fog: water leaves in fingers that keep their place on the crest for a moment
-    float zw=z/H,fing=vn(vec2(zw*7.+3.,t*1.1)),fine=vn(vec2(zw*21.,t*2.3+7.)),jet=ss(.30,.85,fing*.68+fine*.32);
+    float zw=z/H,fing=vn(vec2(zw*7.+3.,t*1.1)),fine=vn(vec2(zw*21.,t*2.3+7.)),jet=ss(.30,.85,fing*.68+fine*.32),comb=ss(.35,.85,vn(vec2(zw*34.,t*.30+2.)));
     float hard=mix(.45,1.,ho);
     if(kind==0){ // rim of the lip, thrown with the speed of the lip itself
       float xi=tip+.05*(e.y-.62); vec4 A=mix(textureLod(tA,tuv(xi,p,1.),0.),textureLod(tA,tuv(xi,p,0.),0.),ho); vec2 B=mix(textureLod(tB,tuv(xi,p,1.),0.),textureLod(tB,tuv(xi,p,0.),0.),ho).zw;
       P=vec3(x0+H*(xi+h*A.x),H*h*A.y,z); float pd=(1.-p)*.273*vp/H; V=vec3(c,0.,0.)+H*h*pd*vec3(clamp(B,vec2(-.5,-6.),vec2(6.,1.)),0.);
       V+=length(V)*.10*(f.xyz-.5)+vec3(.35,.45,0.)*(.3+f.w)*jet*.10*G; P+=vec3(1.,.4,0.)*.012*H;
-      go=ss(.44,.50,p)*ss(.605,.57,p)*ss(.2,.5,h)*(.25+.75*jet)*hard; r=mix(.0012,.011,g.x*g.x); sp=H*mix(.006,.020,g.y); tau=mix(.5,1.6,g.z); life=3.;}
-    else if(kind==1){ // the lip lands. The trough is thrown up and forward in a fan
-      vec4 A=mix(textureLod(tA,tuv(tip,.578,1.),0.),textureLod(tA,tuv(tip,.578,0.),0.),ho); float first=exp((zeta+.72)*1.15),vi=sqrt(2.*9.81*.92*H*h+pow(.72*G,2.));
+      go=ss(.44,.50,p)*ss(.605,.57,p)*ss(.2,.5,h)*(.25+.75*jet)*hard*mix(.12,1.,ss(.04,.55,uWind.z)); r=mix(.0012,.011,g.x*g.x); sp=H*mix(.006,.020,g.y); tau=mix(.5,1.6,g.z); life=3.;}
+    else if(kind==1){ // the lip lands. The trough is thrown up and forward in a fan.
+      vec4 A=mix(textureLod(tA,tuv(tip,.578,1.),0.),textureLod(tA,tuv(tip,.578,0.),0.),ho); float first=exp((zeta+.72)*mix(1.25,.50,big)),vi=G*sqrt(2.*uRise*(.25+.75*h));
       P=vec3(x0+H*(tip+h*A.x+.05+.22*e.y),0.,z+(e.z-.5)*.05*H); P.y=max(sea(P.xz).x,sea(P.xz).y*step(zeta,-1.5))+.02;
-      float lean=vn(vec2(zw*4.3+9.,t*.9)),ang=mix(.62,1.62,lean*.7+.3*f.x),spd=vi*(.24+1.05*jet)*mix(.35,1.,sqrt(f.y))*mix(.5,1.,first);
-      V=vec3(c*mix(.92,1.18,f.w)+cos(ang)*spd*.62,sin(ang)*spd,(vn(vec2(zw*9.,t*1.7+3.))-.5)*.75*spd+(f.z-.5)*.10*spd);
-      go=ss(.555,.585,p)*ss(.93,.80,p)*ss(.15,.45,h)*hard*(.22+.78*jet); r=mix(.0022,.030,g.x*g.x); sp=H*mix(.010,.034,g.y); tau=mix(.6,2.2,g.z); life=5.5;}
+      float lean=vn(vec2(zw*4.3+9.,t*.9)),ang=mix(mix(.70,1.02,big),mix(1.45,1.72,big),lean*.7+.3*f.x),spd=vi*mix(.74,1.20,jet)*mix(.30,1.,sqrt(f.y))*mix(.5,1.,first);
+      V=vec3(c*mix(1.,1.16,f.w)+cos(ang)*spd*.62,sin(ang)*spd,(vn(vec2(zw*9.,t*1.7+3.))-.5)*.75*spd+(f.z-.5)*.10*spd);
+      go=ss(.555,.585,p)*ss(.93,.80,p)*ss(.15,.45,h)*hard*(.22+.78*jet)*mix(.8,1.7,big); r=mix(.0022,.030,g.x*g.x); sp=H*mix(.010,.034,g.y)*mix(.9,1.3,big)*mix(1.,.72,ss(8.,16.,H)); tau=mix(.6,2.2,g.z); life=mix(4.8,6.5,big);}
     else if(kind==2){ // the roller keeps throwing lumps off its front
       P=vec3(x0+H*mix(.25,1.75,e.y),0.,z);P.y=sea(P.xz).y+.02; float kick=pow(jet,1.5);
       V=vec3(c*(.62+.35*f.x)+.10*G*f.y,G*(.10+.52*kick*f.z),(f.w-.5)*.30*G);
       go=ss(.63,.70,p)*ss(.985,.88,p)*ss(.12,.4,h)*(.15+.85*jet)*step(.06*H,P.y); r=mix(.001,.010,g.x*g.x); sp=H*mix(.010,.030,g.y); tau=mix(.5,1.7,g.z); life=2.2;}
-    else if(kind==3){ // the wind strips the crest. What matters is the air speed over the moving crest
-      float xi=mix(-.36,tip,e.y); vec4 A=mix(textureLod(tA,tuv(xi,p,1.),0.),textureLod(tA,tuv(xi,p,0.),0.),ho); P=vec3(x0+H*(xi+h*A.x),H*h*A.y+.02,z);
-      float over=sat((c-uWind.x-9.)/15.); V=vec3(c*.92,G*(.05+.20*f.x*jet),(f.y-.5)*.09*G);
-      go=ss(.34,.44,p)*ss(.76,.60,p)*ss(.2,.5,h)*over*(.25+1.6*jet*jet); r=mix(.00009,.0011,g.x*g.x*g.x); sp=H*mix(.020,.060,g.y); tau=mix(.08,.36,g.z); life=3.4;}
+    else if(kind==3){ // the wind strips the crest: a veil lifted off the edge and carried back over the wave offshore, next to nothing on a glassy day, none onshore
+      float xi=tip-.26*ss(.46,.60,p)-mix(.30,.12,off)*e.y; vec4 A=mix(textureLod(tA,tuv(xi,p,1.),0.),textureLod(tA,tuv(xi,p,0.),0.),ho); P=vec3(x0+H*(xi+h*A.x),H*h*A.y+.03+.012*H*f.w,z);
+      float over=max(off,.05*ss(3.,-1.,uWind.x)),lull=.35+.65*vn(vec2(zw*1.3,t*.5+4.));
+      V=vec3(c*mix(.92,.80,off*f.x),G*(.05+.16*f.x*jet+off*(.08+.44*f.x*f.x*(.25+.75*jet))),(f.y-.5)*.07*G+uWind.y*.3);
+      go=ss(.33,.45,p)*ss(.80,.62,p)*ss(.2,.5,h)*over*lull*mix(1.,comb,off)*(.22+2.*jet*jet)*(1.+2.2*off); r=mix(.00007,mix(.0011,.0020,off),g.x*g.x*g.x); sp=H*mix(mix(.016,.008,off),mix(.050,.024,off),g.y); tau=mix(.08,.34,g.z)*(1.+${LITE ? '3.6' : '1.5'}*off); life=mix(2.4,5.2,off);}
     else if(spit>0.&&spit<1.15){ // drops hanging in the tube. The air jet below does the rest
       float an=e.y*6.283,ra=.17*H*sqrt(e.z); P=vec3(x0+.52*H+cos(an)*ra,.33*H+sin(an)*ra*.9,z); float out_=mix(.9,2.3,f.x)*G*ss(0.,.12,spit);
       V=vec3(c,(f.y-.5)*.12*G,dir*(vp+out_)); go=ho*ss(.55,.60,p)*ss(.88,.80,p)*ss(1.15,.5,spit)*3.; r=mix(.00012,.0024,pow(g.x,4.)); sp=H*mix(.014,.035,g.y); tau=mix(.35,1.0,g.z); life=4.2;}
@@ -127,6 +134,8 @@ void main(){${HERE}
   float zeta=(P.z-Q.y)*dir/H,x=(P.x-Q.x-wobv(w,P.z))/H,y=P.y/H;
   // spit: the tube closes further back and squeezes its air out of the open end
   float s=uW2[w].w; if(s<1.05){float free=ss(-.8,1.8,zeta);vec2 d=vec2(x-.52-.12*free,y-.33-.10*free)/(vec2(.27,.25)*(1.+.5*free));float in1=ss(1.1,.6,length(d))*ss(-4.4,-3.6,zeta)*(1.-free)*uW1[w].y*ss(1.05,.55,s)*ss(0.,.10,s);u=mix(u,vec3(c,.02*G,dir*(vp+3.0*G)),in1*(1.-exp(-uDt*26.)));}
+  // wind blowing up the face is turned upward by the wave and rides over the crest before it settles behind it
+  float off=offshore(); if(off>0.){float pz=phs(w,P.z),face=ss(-1.1,-.1,x)*ss(1.0,.25,x)*ss(.45,.85,y)*ss(1.95,1.25,y)*ss(.22,.42,pz)*ss(.85,.68,pz)*uW2[w].x;u=mix(u,vec3(mix(c,wind.x,.55),.40*(c-wind.x)*ss(-.55,.10,x),wind.z),face*off*(1.-exp(-uDt*9.)));}
   vec2 h=sea(P.xz); bool roof=h.y-h.x>.22*H; float solid=P.y<h.x||(!roof&&P.y<h.y)||(roof&&P.y<h.y&&P.y>h.y-.10*H)?1.:0.;
   if(solid>.5)u=vec3(c*ss(.05,.95,y),0.,0.); // water at the crest travels with the wave, water in the trough hardly moves
   o=vec4(u,solid);}`;
@@ -159,20 +168,21 @@ const LOOK = `
 uniform vec3 uSunCol,uHor,uZen;
 vec3 tone(float sun,float sky,float thin,float ahead){ // spray is white: what it shows is how much light gets in, and the sun coming through from behind
   return vec3(.95,.97,.985)*(uSunCol*sun*(.27+.62*ahead*(.35+.65*thin))+mix(uHor,uZen,.45)*mix(vec3(.62,.72,.80),vec3(.80),sky)*(.5+.5*sky));}`;
-const DRAW = `${COMMON}${FIELD} uniform highp sampler2D tPos,tVel,tMat; uniform sampler2D tLit; uniform vec3 uSunDir,uFrame; uniform float uTall;`;
+const DRAW = `${COMMON}${FIELD} uniform highp sampler2D tPos,tVel,tMat; uniform sampler2D tLit; uniform vec3 uSunDir,uFrame; uniform float uTall,uPace;`;
 const PUFF_VS = `${DRAW} in float slot; out vec4 vU,vK,vS; out vec3 vW; out vec2 vQ;
 void main(){gl_Position=vec4(2.,2.,2.,1.);vU=vK=vS=vec4(0.);vW=vec3(0.);vQ=position.xy;int n=int(slot);ivec2 at=ivec2(n%${W},n/${W});vec4 a=texelFetch(tPos,at,0);if(a.w<=0.)return;vec4 b=texelFetch(tVel,at,0),m=texelFetch(tMat,at,0);
-  float sp=m.y,seed=fract(b.w),A=m.z/m.x,dist=distance(a.xyz,cameraPosition),tau=A/(sp*sp)*ss(0.,.05,m.w)*ss(0.,.7,a.w);
-  float wide=min(sp*1.25,dist*.24);tau*=ss(.35*sp+.15,1.3*sp+.8,dist);if(tau<.012)return;
+  bool veil=floor(b.w)==3.;float sp=m.y,seed=fract(b.w),A=m.z/m.x,dist=distance(a.xyz,cameraPosition),tau=A/(sp*sp)*ss(0.,.05,m.w)*ss(0.,.7,a.w);
+  float wide=min(sp*1.25,dist*.24);tau=min(tau,veil?1.2:2.6);tau*=ss(.35*sp+.15,1.3*sp+.8,dist);if(tau<.012)return;
   vec4 mv=viewMatrix*vec4(a.xyz,1.);if(mv.z>-.1)return;
-  vec2 vs=(viewMatrix*vec4(b.xyz,0.)).xy;float s=length(vs),pull=min(s*.016/wide,1.3)*mix(.75,1.,ss(.0004,.003,m.x));vec2 ax=s>.05?vs/s:vec2(0.,1.);float ra=seed*40.+m.w*(fract(seed*7.)-.5)*.8;ax=normalize(mix(vec2(cos(ra),sin(ra)),ax,ss(.1,.6,pull)));
+  vec2 vs=(viewMatrix*vec4(b.xyz-(veil?vec3(uPace,0.,0.):vec3(0.)),0.)).xy; // spray streaming off the crest is combed along its path as seen from the wave
+ float s=length(vs),pull=min(s*.016/wide,1.3)*mix(.75,1.,ss(.0004,.003,m.x));if(veil)pull=min(s*.10/wide,3.2)*ss(0.,.5,m.w);vec2 ax=s>.05?vs/s:vec2(0.,1.);float ra=seed*40.+m.w*(fract(seed*7.)-.5)*.8;ax=normalize(mix(vec2(cos(ra),sin(ra)),ax,ss(.1,.6,pull)));
   vec2 X=vec2(ax.y,-ax.x),e=position.xy;vec2 off=ax*e.y*wide*(1.+pull)+X*e.x*wide;mv.xy+=off;
   vW=a.xyz+vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0])*off.x+vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1])*off.y;
   gl_Position=projectionMatrix*mv;float c=floor(fract(seed*13.)*16.);vU.xy=(vec2(mod(c,4.),3.-floor(c/4.))+clamp(e*.5+.5,.01,.99))*.25;
   c=floor(fract(seed*29.)*12.)+3.;vU.zw=(vec2(mod(c,8.),7.-4.-floor(c/8.))+clamp(e*.46+.5,.02,.98))*.125;
   vec3 g=(a.xyz-uO)/uL,l=mix(vec3(.9,.9,0.),vol(tLit,g).xyz,inside(g));vec3 sl=(viewMatrix*vec4(uSunDir,0.)).xyz;
   vS=vec4(dot(sl.xy,ax),dot(sl.xy,X),sl.z,pow(sat(dot(normalize(a.xyz-cameraPosition),uSunDir)),5.));
-  vK=vec4(tau,ss(.0016,.0003,m.x)*.85+.08,l.x,l.y);}`;
+  vK=vec4(tau,veil?.45:ss(.0016,.0003,m.x)*.85+.08,l.x,l.y);}`;
 const PUFF_FS = `${COMMON}${SEAMAP}${LOOK}
 uniform sampler2D tShred,tSplash; uniform float uTall; in vec4 vU,vK,vS; in vec3 vW; in vec2 vQ; out vec4 o;
 void main(){vec4 t=texture(tShred,vU.xy),f=texture(tSplash,vU.zw);float r=dot(vQ,vQ);
@@ -207,7 +217,7 @@ export class Droplets {
     this.s = [state(), state()]; this.air = [target(GX * TX, GY * TY), target(GX * TX, GY * TY)]; this.pr = [target(GX * TX, GY * TY), target(GX * TX, GY * TY)]; this.lit = [target(GX * TX, GY * TY), target(GX * TX, GY * TY)];
     this.load = target(GX * TX, GY * TY); this.sea = target(SEA, SEA);
     const V = () => new THREE.Vector3(), val = value => ({ value });
-    const u = this.u = { ...U, tPos: val(null), tVel: val(null), tMat: val(null), tAir: val(null), tPr: val(null), tLoad: val(this.load.texture), tLit: val(null), tSea: val(this.sea.texture), uSea: val(new THREE.Vector4(0, 0, 1, 1)), uO: val(V()), uL: val(V().set(1, 1, 1)), uOld: val(V()), uOldL: val(V().set(1, 1, 1)), uCell: val(V()), uFrame: val(V()), uDt: val(.016), uSeed: val(1), uHero: val(0), uReset: val(1), uKeep: val(0), uTall: val(10), tS0: val(ocean.rt.textures[0]), uWin: val(null) };
+    const u = this.u = { ...U, tPos: val(null), tVel: val(null), tMat: val(null), tAir: val(null), tPr: val(null), tLoad: val(this.load.texture), tLit: val(null), tSea: val(this.sea.texture), uSea: val(new THREE.Vector4(0, 0, 1, 1)), uO: val(V()), uL: val(V().set(1, 1, 1)), uOld: val(V()), uOldL: val(V().set(1, 1, 1)), uCell: val(V()), uFrame: val(V()), uDt: val(.016), uSeed: val(1), uRise: val(1), uPace: val(0), uHero: val(0), uReset: val(1), uKeep: val(0), uTall: val(10), tS0: val(ocean.rt.textures[0]), uWin: val(null) };
     const mat = (vertexShader, fragmentShader, o = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, toneMapped: false, vertexShader, fragmentShader, uniforms: u, ...o });
     const add = { transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor };
     this.m = { step: mat(FULL, STEP), air: mat(FULL, AIR), div: mat(FULL, DIV), relax: mat(FULL, RELAX), project: mat(FULL, PROJECT), light: mat(FULL, LIGHT) };
@@ -233,11 +243,11 @@ export class Droplets {
     if (this.queued >= QUEUE) return; const i = this.queued++, { a, b, c, slot } = this.q; this.next = (this.next + 1) % OWN;
     a.array.set([x, y, z, life], i * 4); b.array.set([vx, vy, vz, 5 + Math.random() * .98], i * 4); c.array.set([r, size, thick * size * size * r, 0], i * 4); slot.array[i] = this.next;
   }
-  // w: the wave to follow. frame: velocity of the view when the wave is held still in front of the camera. half: share the work between frames (headset)
-  step(R, dt, w, hero, foam, { frame = null, half = false } = {}) {
+  // w: the wave to follow. rise: height of the splash in wave heights. pace: speed of the wave. frame: velocity of the view when the wave is held still in front of the camera. half: share the work between frames (headset)
+  step(R, dt, w, hero, foam, { frame = null, half = false, rise = 1, pace = 0 } = {}) {
     const u = this.u, { m } = this, H = w.H; dt = Math.min(dt, .034); this.tick++; const slow = half ? this.tick & 1 : 0;
     if (this.cold) this.acc = 0; this.acc = Math.min((this.acc || 0) + dt, .05);
-    u.uHero.value = hero; u.uTall.value = H; u.uSeed.value = this.tick; u.uReset.value = this.cold ? 1 : 0; frame ? u.uFrame.value.set(...frame) : u.uFrame.value.set(0, 0, 0);
+    u.uRise.value = rise; u.uPace.value = pace; u.uHero.value = hero; u.uTall.value = H; u.uSeed.value = this.tick; u.uReset.value = this.cold ? 1 : 0; frame ? u.uFrame.value.set(...frame) : u.uFrame.value.set(0, 0, 0);
     const old = R.getRenderTarget(), xr = R.xr.enabled, ac = R.autoClear, sh = R.shadowMap.autoUpdate, cc = R.getClearColor(this.cc ||= new THREE.Color()), ca = R.getClearAlpha(); R.xr.enabled = false; R.autoClear = false; R.shadowMap.autoUpdate = false;
     const pass = (mt, dst) => { this.tri.material = mt; R.setRenderTarget(dst); R.render(this.full, this.cam); }, wipe = (t, v) => { R.setRenderTarget(t); R.setClearColor(0x000000, 0); R.clear(true, false, false); };
     const bind = () => { const t = this.s[0].textures; u.tPos.value = t[0]; u.tVel.value = t[1]; u.tMat.value = t[2]; };

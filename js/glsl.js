@@ -29,12 +29,18 @@ vec3 skyLod(vec3 d,float l){
   return sky;
 }
 `;
+// Needs COMMON and uWind.
+export const BREEZE = `// +x is shoreward, so a wind with x below zero blows up the face and one above zero pushes the crest over from behind.
+float offshore(){return ss(1.,6.,-uWind.x);} float onshore(){return ss(1.,6.5,uWind.x);}
+// 1 on the part of a wave that has not broken yet. Nothing has put foam there.
+float unbroken(float xi,float p,float hs){return ss(.47,.41,p)*ss(.04,.14,p)*ss(-2.6,-1.6,xi)*ss(2.2,1.5,xi)*ss(.05,.3,hs);}
+`;
 export const WAVE = `
 uniform vec4 uWind,uChop[${BANDS}];
-uniform highp sampler2D tA,tB,tC; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}],uW3[${NW}]; uniform float uT;
+uniform highp sampler2D tA,tB,tC; uniform float uFam; uniform vec4 uW0[${NW}],uW1[${NW}],uW2[${NW}],uW3[${NW}]; uniform float uT;
 // uW0 = x, zb, H, dir   uW1 = S, hollow, zEnd, seed   uW2 = fade, vp, c, spit
 struct Srf{vec3 P,N,TX;float p,foam,ao,th,xi,tex,hs,bend,strain;int w;};
-float P0(float q){return q>0.?.45*exp(-q/3.):.45+.55*(1.-exp(q/3.667));}
+${BREEZE}float P0(float q){return q>0.?.45*exp(-q/3.):.45+.55*(1.-exp(q/3.667));}
 float wobv(int i,float z){return 1.1*sin(z*.045+uW1[i].w)+.5*sin(z*.11+uW1[i].w*2.);}
 float lag(int i,float z,float time){
   float H=uW0[i].z,x=z/H,t=time*sqrt(9.81/H),a=uW1[i].w;
@@ -49,14 +55,14 @@ float ligament(float z,float t,float H){
 }
 float phs(int i,float z){return P0((z-uW0[i].y)*uW0[i].w/uW0[i].z+lag(i,z,uT))*uW1[i].x*(1.-.62*ss(-15.,40.,z*uW0[i].w-uW1[i].z));}
 float hsv(int i,float z){return uW2[i].x*(1.-.5*ss(-15.,60.,z*uW0[i].w-uW1[i].z))*(1.+.05*sin(z*.05+uW1[i].w))*(1.-uW3[i].w*(1.-exp(-pow((z-uW3[i].z)/(uW0[i].z*2.4),2.))));}
-vec2 tuv(float xi,float p,float fam){float s=(asinh(xi/${f(XM)}*${f(Math.sinh(WB))})/${f(WB)}+1.)*.5;return vec2((s*${f(NC - 1)}+.5)/${f(NC)},(clamp(p,0.,1.)*${f(NP - 1)}+.5+fam*${f(NP)})/${f(NP * 2)});}
+vec2 tuv(float xi,float p,float fam){float s=(asinh(xi/${f(XM)}*${f(Math.sinh(WB))})/${f(WB)}+1.)*.5;return vec2((s*${f(NC - 1)}+.5)/${f(NC)},(clamp(p,0.,1.)*${f(NP - 1)}+.5+fam*${f(NP)})/${f(NP * 3)});}
 int nearW(float X){int b=0;float d=1e9;for(int i=0;i<${NW};i++){float q=abs(X-uW0[i].x);if(q<d){d=q;b=i;}}return b;}
 Srf surf(float X,float z,int i){
   Srf s;s.P=vec3(X,0.,z);s.TX=vec3(1.,0.,0.);vec3 TZ=vec3(0.,0.,1.);s.bend=s.strain=0.;s.p=0.;s.foam=0.;s.ao=1.;s.th=2.;s.tex=X;s.hs=0.;s.w=i;
   float H=uW0[i].z,wb=wobv(i,z),xi=(X-uW0[i].x-wb)/H;s.xi=xi;
   if(abs(xi)<${f(XM)}){
     float p=phs(i,z),h=hsv(i,z);float e=.25,pz=(phs(i,z+e)-phs(i,z-e))*2.,hz=(hsv(i,z+e)-hsv(i,z-e))*2.,xz=-(wobv(i,z+e)-wobv(i,z-e))*2./H;
-    float ho=uW1[i].y;vec2 u0=tuv(xi,p,0.),u1=tuv(xi,p,1.);
+    float ho=uW1[i].y;vec2 u0=tuv(xi,p,uFam),u1=tuv(xi,p,1.);
     vec4 A=mix(textureLod(tA,u1,0.),textureLod(tA,u0,0.),ho),B=mix(textureLod(tB,u1,0.),textureLod(tB,u0,0.),ho),C=mix(textureLod(tC,u1,0.),textureLod(tC,u0,0.),ho);
     s.P+=vec3(H*h*A.x,H*h*A.y,0.);s.TX=vec3(1.+h*B.x,h*B.y,0.);
     TZ.x=H*(hz*A.x+h*(B.z*pz+B.x*xz));TZ.y=H*(hz*A.y+h*(B.w*pz+B.y*xz));

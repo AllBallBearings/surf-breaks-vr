@@ -649,7 +649,7 @@ export class Body {
     else if (o.state === 'tumble') { const c = .5 + .5 * Math.sin(o.t * 2.1); Pn = E.clone().addScaledVector(Y, -.205).addScaledVector(X, -.115); Pp = Pn.clone().addScaledVector(Y, -spL * .95).addScaledVector(X, .05 + .17 * c * o.power).addScaledVector(Z, .10 * Math.sin(o.t * 2.9) * o.power); qp = face(Y.clone().addScaledVector(X, -.35 * c * o.power), X); qc = face(Pn.clone().sub(Pp), X); }
     else {
       const c = o.crouch || 0, hm = V(); let n = 0; for (const h in hands) { hm.add(hands[h].p); n++; }
-      const lead = X.clone().multiplyScalar(.76 + .22 * trim).add(toeV).addScaledVector(lf, .28).addScaledVector(Z, whip * .35);
+      const lead = X.clone().multiplyScalar(.76 + .22 * trim).add(toeV).addScaledVector(lf, .28).addScaledVector(Z, whip * .35 + lean * .45); // the shoulders open into the turn
       if (n) { hm.divideScalar(n).sub(E).setY(0); if (hm.length() > .12) lead.add(hm.normalize().multiplyScalar(.7)); }
       const cf = lead.setY(lead.y * .4).normalize();
       Pn = E.clone().add(neckOffset(cf.clone().multiplyScalar(-.18).addScaledVector(X, -.08))).addScaledVector(UP, -.219);
@@ -786,7 +786,8 @@ export class Body {
     const p = sh.clone()
       .addScaledVector(X, front ? reach : -.215 - .04 * Math.abs(whip))
       .addScaledVector(tw, front ? -.245 - .085 * load + .04 * whip : .245 - .08 * load - .05 * whip)
-      .addScaledVector(UP, -drop + (front ? 1 : -1) * (bob + .095 * load));
+      .addScaledVector(Z, .11 * o.lean)
+      .addScaledVector(UP, -drop + (front ? 1 : -1) * (bob + .095 * load) - .07 * Math.abs(o.lean));
     // Orient hand naturally in continuation of the forearm — no alien upward wrist hyper-extension!
     const foreLine = p.clone().sub(sh).normalize();
     const d = foreLine.clone()

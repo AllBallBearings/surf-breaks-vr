@@ -1,12 +1,12 @@
 // Offline data and motion regressions. Run with node tools/test-water.mjs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { NC, NP, G, Waves, setTable } from '../js/sim.js';
+import { NC, NP, G, Waves, setTable, splashRise } from '../js/sim.js';
 import { BREAKS } from '../js/breaks.js';
 import { WINDS } from '../js/conditions.js';
 const asset=name=>fs.readFileSync(new URL('../assets/'+name,import.meta.url));
 const wave=asset('wave.bin'), ripple=asset('ripples.bin');
-assert.equal(wave.length, 2*NC*NP*12*2);
+assert.equal(wave.length, 3*NC*NP*12*2);
 assert.equal(ripple.length, 160*160*4*40);
 assert.equal(asset('film.bin').length, 512*512*4);
 setTable(wave.buffer.slice(wave.byteOffset,wave.byteOffset+wave.length));
@@ -14,7 +14,7 @@ setTable(wave.buffer.slice(wave.byteOffset,wave.byteOffset+wave.length));
 // A smooth unbroken swell shouldn't produce the same amount as a pitching lip.
 const one=0x3c00;
 let crest=0,calm=0;
-for(let row=0;row<2*NP;row++)for(let i=0;i<NC;i++){
+for(let row=0;row<3*NP;row++)for(let i=0;i<NC;i++){
   const offset=((row*NC+i)*12+10)*2;
   const curl=wave.readUInt16LE(offset),strain=wave.readUInt16LE(offset+2);
   assert.ok(curl<=one&&strain<=one);
@@ -64,4 +64,11 @@ for(const spot in BREAKS)for(const x of [100,130,210]){
     assert.ok(y<1.5,`${spot}: ${y.toFixed(1)} m of water at ${x} m`);
   }
 }
-console.log(`Checked the wave table, ripple loop, ${peels} peel configurations, gravity-wave dispersion and calm water inside.`);
+// A lip pitched onto a shallow reef throws water higher than the wave. One that rolls over in deep water does not.
+{
+  const rise=(spot,size)=>{const b=BREAKS[spot];return splashRise(b.hollow,b.sizes[size],b.depth,b.slab);};
+  for(const size of [0,1,2])assert.ok(rise('teahupoo',size)>1.15,'the splash at Teahupo\'o clears the wave');
+  for(const spot of ['waimea','nazare','sunset'])for(const size of [0,1,2])assert.ok(rise(spot,size)<.85,`${spot} rolls`);
+  for(const spot in BREAKS)for(let i=1;i<3;i++)assert.ok(rise(spot,i)>=rise(spot,i-1),`${spot}: a bigger day splashes at least as high for its size`);
+}
+console.log(`Checked the wave table, ripple loop, ${peels} peel configurations, gravity-wave dispersion, calm water inside and splash heights.`);

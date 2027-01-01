@@ -8,7 +8,7 @@ For a tour, choose **Teahupo'o**, **Heavy**, **Golden hour**, **Scattered** and 
 
 For your own ride, select **Assisted** takeoff, **Guided** assistance and **Play on screen** or **Surf in VR**. Assisted takeoff paddles into the first wave and stands you up. You take over the line, turns and speed. Manual takeoff starts in the lineup facing out to sea.
 
-Use the arrows by the break name to change locations. **Session** controls the swell, lighting, wind, boats and takeoff. **Surfer** picks a male or female surfer, skin tone and suit color, and sets direction, steering, assistance, stance, comfort, headset resolution wipeouts and on-screen tips. Everyone wears a wetsuit in the cold water at Nazaré and Mavericks. Elsewhere it's boardshorts or a two-piece swimsuit. The browser stores your choices locally.
+Use the arrows by the break name to change locations. **Session** controls the swell, lighting, wind, boats and takeoff. **Surfer** picks a male or female surfer, skin tone and suit color, and sets direction, steering, assistance, stance, comfort, headset resolution wipeouts and on-screen tips. Everyone wears a wetsuit in the cold water at Nazaré and Mavericks. Elsewhere it's boardshorts or a two-piece swimsuit. The wind shapes the wave: offshore ripples the lip and blows spray back over it, glassy days stay smooth, and onshore makes the lip lumpy. The browser stores your choices locally.
 
 ## Sound
 
@@ -55,6 +55,8 @@ For local desktop testing, run `python3 -m http.server 3000` here and open http:
 
 Bigger waves and heavier breaks hold you under for longer: about 7 seconds on a small day and up to 20 or so at Code Red. The skip works after 2.5 seconds.
 
+If the lip touches your head or body, the ride is over. Crouch under it, or stay ahead of it. On screen the surfer leans and crouches with your steering and ducks under a low roof. In a headset you have to duck yourself.
+
 Once you know the controls, turn **On-screen tips** off in the **Surfer** tab, or **Tips** in the headset menu.
 
 When a ride ends, the surfer relaxes, squats and sits down on the board. If the ride ended close to the reef, the rest is short and there is no option to stay. On screen, look straight down to see your own head and shoulders.
@@ -71,13 +73,14 @@ Every ride is recorded, including automatic ones. When it ends, press **V** or *
 | 1 | In the water, in front of the wave |
 | 2 | Beach, through a long lens |
 | 3 | Spectator boat |
-| 4 | Inside the wave, looking out along the face |
+| 4 | Inside. Under water behind the wave, looking out through the face at the surfer |
 | 5 | Drone. Drag to circle |
 | 6 | Overhead |
 | 7 | Behind the wave |
 | 8 | Follow, close behind the surfer. Drag to circle |
 | 9 | On the nose of the board |
 | | **Surfer** shows what you saw. Click it, or use the arrow keys |
+| | **Barrel** looks out along the face from deep in the tube. Click it, or use the arrow keys |
 
 Left and right step through the cameras. Space pauses, S changes the speed (1×, ½×, ¼×), comma and period jump two seconds, R starts again and Esc leaves. In a headset, A / X changes camera, the trigger pauses, the grip changes the speed and B / Y leaves. There are no long lenses, overhead or board cameras in a headset, because they are uncomfortable to look through.
 
@@ -88,8 +91,8 @@ The replay lasts until the next ride ends, you reload the page, or you change th
 - `node tools/test-audio.mjs` checks the sound bank, contacts, foam and acoustic paths across breaks, wind, swell sizes and directions.
 - `js/breaks.js` defines the size, reef depth, natural direction, section timing, water color, silt, leftover foam and hold-down strength at each break.
 - `js/conditions.js` holds the directional spectra, wind presets and light settings. `js/sun.js` handles the environment map. `js/coast.js` builds the near beach and the shared plant, rock and cliff material. `js/headland.js` builds the shores at Nazaré, Jaws and Mavericks from a line of points along the water.
-- `js/sim.js` and `js/glsl.js` share the surface coefficients. The cross-sections come from `tools/bake-wave.mjs`. `js/foam.js` evolves foam on the GPU. `js/droplets.js` simulates airborne water and the air it drags along, `js/trail.js` keeps the line the board cuts, and `js/spray.js` handles hand splashes. `js/replay.js` records rides and places the cameras. `js/body.js` and `js/rider.js` solve poses and deck contact. `js/suits.js` cuts the swimsuit and wetsuit and lists the colors.
-- `node tools/test-session.mjs` asserts 200 assisted drops and input behavior. `node tools/test-ride.mjs` reports the outcome of 150 longer rides with varied assistance and wave seeds. Wipeouts are possible. `node tools/test-surfers.mjs` checks both body meshes and what each suit covers. `node tools/test-turns.mjs` tries 252 cutbacks and the turns back; add break names to test only those. Use `node tools/test-ride.mjs -lean` for carving and stall diagnostics.
+- `js/sim.js` and `js/glsl.js` share the surface coefficients. The cross-sections come from `tools/bake-wave.mjs`. `js/foam.js` evolves foam on the GPU. `js/droplets.js` simulates airborne water and the air it drags along, `js/trail.js` keeps the line the board cuts, `js/cast.js` gives the surfer and boats their shadows and reflections on the water, and `js/spray.js` handles hand splashes. `js/replay.js` records rides and places the cameras. `js/body.js` and `js/rider.js` solve poses and deck contact. `js/suits.js` cuts the swimsuit and wetsuit and lists the colors.
+- `node tools/test-session.mjs` asserts 200 assisted drops and input behavior. `node tools/test-ride.mjs` reports the outcome of 150 longer rides with varied assistance and wave seeds. Wipeouts are possible. `node tools/test-surfers.mjs` checks both body meshes and what each suit covers. `node tools/test-turns.mjs` tries 300 cutbacks and the turns back; add break names to test only those. Use `node tools/test-ride.mjs -lean` for carving and stall diagnostics.
 - Example URL options include `?spot=teahupoo&size=1&dir=left&assist=0&start=drop&wind=offshore&time=gold&clouds=scattered&crowd=1&steer=stick&surfer=female&dye=2&tips=0`. Suit colors run from 0 to 7. Time accepts dawn, day or gold. Cloud cover accepts clear, scattered or squall. Wind accepts glass, offshore, trade or onshore.
 - The baked assets are included. To regenerate the extra skies run `sh tools/bake-skies.sh` with GCC, OpenMP and ImageMagick installed. The original bake sequence is bake.c, bake-reef.c (0–5), bake-foam.c, bake.py, bake-board.py and bake-body.py with MakeHuman data. bake-surfers.py makes the second body, heads and hair from the same data, and bake-land.py draws the land behind every break from real elevation and satellite photographs. bake-fluid.c and bake-fluid.py provide the impact simulation and bake-boil.c provides churning foam.
 - Quest and Pico browsers load a lighter build of the water, sky reflections and spray automatically (`js/device.js`). Add `?lite=1` to preview it on a computer, or `?lite=0` to turn it off.

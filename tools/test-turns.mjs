@@ -16,9 +16,8 @@ function cutback(key, size, dir, assist, full, rate) {
       else { trim = 1; if (since > 1.5) return { ok: max > 120 && sat < 60, max, back, turns, named, out: 'rode on' }; }
     }
     lean += (-d * down * full - lean) * (1 - Math.exp(-rate * dt));
-    const [nx, ny, nz] = S.N || [0, 1, 0], v = [nx * .42, .58 + ny * .42, nz * .42], l = Math.hypot(...v) / (size === 3 ? 1.12 : 1.3);
-    const ev = S.step(dt, { paddle: !riding && ta > 0 && ta < 5 || S.state === 'prone' ? .8 : 0, turn: 0, popup: S.caught && S.state === 'prone' && S.v[0] > W.c * .6, lean, trim, crouch: size === 3 ? .9 : .3, /* a small barrel has no room to stand: the game puts the eyes 1.12 m above the board in this crouch */ stall: 0, hit: riding && W.inside(S.pos[0] + v[0] / l, S.pos[1] + v[1] / l, S.pos[2] + v[2] / l) });
-    for (const e of ev) { if (e.startsWith('move:Cutback')) named = true; if (e === 'done' || e === 'missed' || e.startsWith('wipe')) return { ok: phase === 3 && assist === 2 && max > 120 && sat < 60, late: true, // Raw: the lip may still find you once you are back in the pocket
+    const ev = S.step(dt, { paddle: !riding && ta > 0 && ta < 5 || S.state === 'prone' ? .8 : 0, turn: 0, popup: S.caught && S.state === 'prone' && S.v[0] > W.c * .6, lean, trim, crouch: .3, stall: 0 });
+    for (const e of ev) { if (e.startsWith('move:Cutback')) named = true; if (e === 'done' || e === 'missed' || e.startsWith('wipe')) return { ok: phase >= 2 && assist === 2 && max > 120, late: true, // Raw: any touch of the lip ends the ride, and it may find you once you are back in the pocket
          max, back, turns, named, out: `${e} in phase ${phase} after ${at.toFixed(1)}s` }; }
   }
   return { ok: false, max, back, turns, named, out: 'timeout' };

@@ -132,7 +132,7 @@ Pipeline, Teahupo'o, Sunset and Waimea have a fourth size, `Small`. Nazaré, Jaw
 - The face is 9 ft at the first three, the average [Wikipedia gives for Pipeline](https://en.wikipedia.org/wiki/Banzai_Pipeline). Waimea's is 19 ft, a judgement: the bay is calm enough to swim in when the swell is small.
 - It is the last entry in `sizes`, so saved settings and links keep their meaning. `sizesAt()` lists the sizes of a break, smallest first. Moving to a break without a small day falls back to Solid.
 - Anything looked up by size needs a fourth value. Water clarity (`worse` in `js/main.js`) lacked one at first, which gave brown water and black holes in the foam.
-- There is little headroom in a 9 ft barrel. With Raw help the lip can catch a surfer who stands tall, so crouch.
+- There is little headroom in a 9 ft barrel. The lip can catch a surfer who stands tall, so crouch.
 
 ### Spray as particles, the board's line, and replays
 
@@ -144,3 +144,36 @@ Pipeline, Teahupo'o, Sunset and Waimea have a fourth size, `Small`. Nazaré, Jaw
 - **Replay.** `js/replay.js` stores the wave and surfer every frame and feeds them back through the normal frame code. Foam and spray are simulated again, so they differ slightly from the live ride.
 
 Cost on one Mac at 1600 x 900, Teahupo'o in the barrel: about 5.7 to 7.8 ms a frame on the desktop path, and 3.0 to 3.8 ms on the headset path. None of this has been tried on a real headset yet. Check frame rate, the replay cameras' comfort and the replay buttons there first.
+
+### Slab, lip contact, shadows and the underwater camera
+
+- **Slab.** Teahupo'o (`slab` in `js/breaks.js`) has its own family of cross-sections in `tools/bake-wave.mjs`. The face stands up as a wall with a high, broad back and a trough below sea level. The roof of the tube is about a third of the wave height thick and ends in a blunt lip. `uFam` picks the family in the shader and `Waves.fam` picks it in the simulation. The outside of the lip stays clear, with white only where it tears.
+- **Lip contact.** `Waves.lipGap()` measures the distance from the head and hips to the thrown lip. Any contact ends the ride. The assisted modes slow the lip and hold a line under it before that happens; nothing is forgiven afterwards. On small days the lip also waits while you get up.
+- **Posture.** On screen the body leans into the steering and crouches with lean, turn rate and a low roof. In a headset the player's own head decides.
+- **Shadows and reflections.** `js/cast.js` tests a ray from the water against capsules for the body, the outline of the board and two crossed pictures of each boat. A mirrored camera cannot follow a curved face, and a shadow map needed a texture unit the water does not have. The pictures are extra layers of the boil texture for the same reason. A headset uses fewer capsules, only the four nearest boats, and a plain hull shape for the boat's shadow.
+- **Waterline.** The water is cut per pixel at the outline of the board, but only where the same line of sight meets the board. Otherwise a hole shows past the rail.
+- **Inside camera.** `uUnder` is 2 for a camera in clear water and 1 for the surfer's own eyes. The old view from the tube is now called Barrel.
+
+Cost on one Mac at 1600 x 900, old and new measured in alternate bursts during the same ride at Teahupo'o: about 1.4 times the time per frame on the desktop path and 1.35 times on the headset path. Most of the difference is the body's shadow and reflection. It has not been tried on a real headset.
+
+### Wind on the lip, clean faces and the size of the splash
+
+- **No foam before the break.** `unbroken()` in `js/glsl.js` is 1 on the part of a wave that has not started to throw. Both water shaders use it to remove old foam there, and the streaks on the crest wait for the lip to pitch. An onshore wind lets the crest crumble slightly early.
+- **Lip by wind.** `offshore()` and `onshore()` read the wind's direction. Offshore puts fine ripples along the lip, onshore pushes it over in uneven lumps, and glass leaves it smooth.
+- **Spray off the crest.** Offshore, drops leave the lip in combed streaks, sail over the crest and settle behind the wave. A glassy day has almost none and an onshore wind has none. The air grid is too coarse to show the wind separating at the crest, so `js/droplets.js` adds that lift to these drops directly.
+- **Splash.** `splashRise()` in `js/sim.js` sets how high the water jumps where the lip lands. It grows with how hollow the wave is, its height over the depth of the reef, and Teahupo'o's slab. The water rises as sheets and clumps, so the air slows it only once those come apart. Before this, drops shattered at once and stopped at about half the wave's height.
+
+Height that the top 1% of the splash reaches, in wave heights, measured offshore from the running simulation:
+
+| Break and day | Height |
+| --- | --- |
+| Teahupo'o Small, Solid, Heavy, Code Red | 1.0, 1.2, 1.2, 1.3 |
+| Pipeline Heavy | 1.0 |
+| Mavericks Code Red | 1.0 |
+| Waimea Heavy | 0.6 |
+| Jaws Heavy | 0.6 |
+| Nazaré Code Red | 0.5 |
+
+The direction of these is from published work and the numbers are a judgement by eye. [A comparison of plunging breakers in a flume and in simulation](http://user.engineering.uiowa.edu/~yng/papers/ghoshs_etal_vf4.pdf) reports a splash higher than the original wave, and [steep or abrupt bottoms make waves plunge rather than spill](https://en.wikipedia.org/wiki/Breaking_wave). No source found gave a measured height for these breaks. [Field tests with 2.25 m waves](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/crossshore-windinduced-changes-to-fieldscale-overturning-wave-shape/4236FD21F9A9EA5AFCF6ED8966B93596) found smaller, narrower barrels as the wind turns onshore, which `lift` in `js/conditions.js` already follows.
+
+Time per frame did not change measurably (1.03 times on the headset path, 0.95 on the desktop path, same method as above).

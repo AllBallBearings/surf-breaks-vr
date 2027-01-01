@@ -18,13 +18,14 @@ export class Trail {
     this.mat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: this.u, vertexShader: 'varying vec2 vQ;void main(){vQ=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: `${COMMON}
       varying vec2 vQ; uniform sampler2D tOld; uniform vec4 uWin,uSeg,uCut; uniform vec2 uShift; uniform vec3 uMet; uniform float uKeep,uDt,uT; // uCut: strength, half width, side of the buried rail (-1..1), spray
       float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+      float soft(vec2 p){vec2 i=floor(p),f=p-i;f*=f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
       float M(vec2 a,vec2 b){return a.x*b.x*uMet.x+(a.x*b.y+a.y*b.x)*uMet.y+a.y*b.y*uMet.z;} // lengths on the tilted, stretched face
       void main(){vec2 s=vQ+uShift;vec4 o=vec4(0.);const float e=1./${N}.;
         if(min(s.x,s.y)>0.&&max(s.x,s.y)<1.){o=texture2D(tOld,s);vec4 b=(texture2D(tOld,s+vec2(e,0.))+texture2D(tOld,s-vec2(e,0.))+texture2D(tOld,s+vec2(0.,e))+texture2D(tOld,s-vec2(0.,e)))*.25;
           o=mix(o,b,vec4(.6,1.6,1.4,0.)*min(uDt,.034));o*=exp(-uDt*vec4(.30,.62,.42,0.));o.r=max(0.,o.r-uDt*.035);} // it spreads, sinks and thins out
         o*=uKeep;
         if(uCut.x>.001){vec2 q=uWin.xy+vQ*uWin.z,a=uSeg.xy,ba=uSeg.zw-a,pa=q-a;float L=M(ba,ba),h=L>1e-8?clamp(M(pa,ba)/L,0.,1.):0.;vec2 r=pa-ba*h;float d=sqrt(max(M(r,r),0.)),w=uCut.y;
-          if(d<w*5.){float sd=sign(ba.x*r.y-ba.y*r.x)*d/w,k=uCut.x,rag=.72+.56*hash(floor(q*24.));
+          if(d<w*5.){float sd=sign(ba.x*r.y-ba.y*r.x)*d/w,k=uCut.x,rag=.62+.48*soft(q*3.1)+.30*soft(q.yx*7.3+4.);
             float cut=exp(-sd*sd*1.7),lipA=exp(-pow((sd-1.75)/.55,2.)),lipB=exp(-pow((sd+1.75)/.55,2.)),in_=.5+.5*uCut.z,out_=1.-in_;
             float g=w*k*(-.42*cut+.30*lipA*(.6+.8*out_)+.30*lipB*(.6+.8*in_)),near=exp(-sd*sd*.16);
             o.g=mix(o.g,g,near*ss(0.,.25,k));

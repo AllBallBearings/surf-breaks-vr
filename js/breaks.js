@@ -4,12 +4,13 @@
 // sizes = H in metres. The face as drawn, from trough to crest, is 6% taller: use face() to tell people how big it is.
 // The fourth size is a small everyday swell, listed last so saved settings keep their meaning. Waimea's is bigger because the bay goes flat below that. Places people only surf when they are big have none.
 // hollow 0..1 (0 = crumbling shoulder, 1 = square barrel).
+// slab = folds over in one thick piece instead of throwing a thin lip.
 // wedge = how much lower the wall is away from the peak. hold = how hard the place holds you under for its size. tint = the colour of clean water here. mud = the colour of whatever hangs in it: coral milk, sand, river silt, red soil or plankton.
 // silt = how thick that is out at the break, how thick at the shore (0 clear, 1 opaque), and where the change begins, in metres. All of it worsens with size.
 // lineup = boats and jet skis watch from the shoulder, right beside the wave.
 // churn = how much foam the place leaves behind for its size. cold = everyone wears a wetsuit. long = big-wave board.
 export const BREAKS = {
-  teahupoo: { name: "Teahupo'o", place: 'Tahiti, French Polynesia', sub: 'Tahiti · shallow reef slab', dir: -1, sizes: [6, 9.5, 15, 2.6], hollow: 1, vp: 7.0, env: 'tahiti', depth: 1.9, lagoon: 3.2, hold: 1.25, tint: [1, 1.10, 1.10], mud: [.050, .235, .235], silt: [0, .16, 170], churn: 1.1, boats: true, lineup: true, sections: 'slab' },
+  teahupoo: { name: "Teahupo'o", place: 'Tahiti, French Polynesia', sub: 'Tahiti · shallow reef slab', dir: -1, sizes: [6, 9.5, 15, 2.6], hollow: 1, slab: true, vp: 7.0, env: 'tahiti', depth: 1.9, lagoon: 3.2, hold: 1.25, tint: [1, 1.10, 1.10], mud: [.050, .235, .235], silt: [0, .16, 170], churn: 1.1, boats: true, lineup: true, sections: 'slab' },
   pipeline: { name: 'Pipeline', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · lava reef", dir: -1, both: true, sizes: [5.5, 8.5, 12, 2.6], hollow: .95, vp: 7.2, env: 'oahu', depth: 2.6, lagoon: 1.8, hold: 0.95, tint: [.90, 1, 1.05], mud: [.105, .235, .225], silt: [.03, .42, 90], churn: .95, sections: 'slab' },
   waimea: { name: 'Waimea Bay', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · big-wave drop", dir: 1, sizes: [9, 14.5, 21, 5.5], hollow: .22, vp: 6.2, env: 'oahu', land: 'waimea', depth: 7.5, lagoon: 6, hold: 0.9, tint: [.70, .90, 1.03], mud: [.120, .125, .070], silt: [.02, .62, 150], churn: .85, sections: 'drop' },
   sunset: { name: 'Sunset Beach', place: 'North Shore, O‘ahu', sub: "O'ahu North Shore · long shifting walls", dir: 1, sizes: [5.5, 8.5, 12.5, 2.6], hollow: .45, vp: 6.6, env: 'oahu', land: 'sunset', depth: 4.2, lagoon: 3, hold: 0.75, tint: [.84, .97, 1.06], mud: [.080, .215, .225], silt: [.03, .34, 100], churn: .95, sections: 'wall' },

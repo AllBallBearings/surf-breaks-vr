@@ -14,22 +14,25 @@ const h2f = h => { const s = h & 0x8000 ? -1 : 1, e = h >> 10 & 31, m = h & 1023
 
 let T = null; export const setTable = buf => { const u = new Uint16Array(buf); T = new Float32Array(u.length); for (let i = 0; i < u.length; i++) T[i] = h2f(u[i]); };
 const row = new Float32Array(12);
-function table(xi, p, hollow) { // bilinear in (label, phase), blended between hollow and rolling families
+function table(xi, p, hollow, fam = 0) { // bilinear in (label, phase), blended between a throwing family (0 hollow, 2 slab) and the rolling one
   const s = (Math.asinh(xi / XM * SHB) / WB + 1) * .5 * (NC - 1), r = clamp(p, 0, 1) * (NP - 1);
   const c0 = clamp(Math.floor(s), 0, NC - 2), r0 = clamp(Math.floor(r), 0, NP - 2), a = s - c0, b = r - r0;
   for (let k = 0; k < 12; k++) {
     let v = 0;
-    for (let f = 0; f < 2; f++) { const w = f ? 1 - hollow : hollow; if (w <= 0) continue; const o = ((f * NP + r0) * NC + c0) * 12 + k, n = NC * 12; v += w * ((T[o] * (1 - a) + T[o + 12] * a) * (1 - b) + (T[o + n] * (1 - a) + T[o + n + 12] * a) * b); }
+    for (let f = 0; f < 2; f++) { const w = f ? 1 - hollow : hollow; if (w <= 0) continue; const o = (((f || fam) * NP + r0) * NC + c0) * 12 + k, n = NC * 12; v += w * ((T[o] * (1 - a) + T[o + 12] * a) * (1 - b) + (T[o + n] * (1 - a) + T[o + n + 12] * a) * b); }
     row[k] = v;
   }
   return row;
 }
 export const P0 = q => q > 0 ? .45 * Math.exp(-q / 3) : .45 + .55 * (1 - Math.exp(q / 3.667));
+// How high the water jumps where the lip lands, in wave heights. A lip that pitches onto a shallow reef has nowhere to go but up and clears the wave
+// that threw it. One that rolls down its own face into deep water makes a low, long tumble.
+export const splashRise = (hollow, H, depth, slab = false) => .14 + 1.12 * hollow ** .75 * (.76 + .24 * ss(1, 4, H / depth)) + (slab ? .04 + .10 * ss(6, 13, H) : 0);
 export class Waves {
   constructor(key, size, dirPref, wind = 'offshore') {
     this.wind = WINDS[wind]; this.chop = spectrum(wind, BREAKS[key].depth);
     this.hollow = clamp(BREAKS[key].hollow + this.wind.lift, .08, 1);
-    const b = this.b = BREAKS[key]; this.H = b.sizes[size]; this.t = 0;
+    const b = this.b = BREAKS[key]; this.fam = b.slab ? 2 : 0; this.H = b.sizes[size]; this.t = 0;
     this.dir = dirPref === 'left' ? -1 : dirPref === 'right' ? 1 : b.dir; this.both = dirPref === 'natural' && b.both;
     this.c = Math.sqrt(G * 1.75 * this.H) * .98; this.zEnd = 150; this.xEnd = 190 * clamp(Math.sqrt(this.H / 9), 1, 1.2); /* where the reef shelf ends and the wave starts to die; faster giants run further in */ this.list = []; this.spacing = Math.max(140, this.H * 13.5);
     const x0 = Math.min(-150, -this.c * 13.2);
@@ -49,10 +52,10 @@ export class Waves {
         // paddle outside the ledge (sx < -22) to scratch over a towering unbroken green wall, or get caught on the ledge where the lip pitches!
         const ta = (sx - (w.x + .72 * w.H)) / this.c;
         const ledgeZt = mix(1.08, -.26, ss(-26, -7, sx)) - (w.setPeak || 0) * 1.3;
-        const targetZt = ready ? .85 : ledgeZt;
+        const targetZt = ready ? .85 + .35 * ss(6, 3.5, w.H) : ledgeZt; // on a small day the lip is on you sooner, so start further out on the shoulder
         w.zt += (targetZt - w.zt) * Math.min(1, dt * 2.8);
         w.zb = sz - w.dir * (w.zt * w.H + w.vp * Math.max(0, ta)); w.z0 = w.zb + w.dir * w.H * .9; if (ta < .02) w.locked = true;
-      } else { w.zb += w.dir * w.vp * dt; w.z0 += w.dir * w.vp * dt * .85; } // the peak of a wedge runs along with the lip, so the wave keeps its size under you
+      } else { const v = w.dir * w.vp * dt * (ready ? 1 - .75 * ss(6, 3.5, w.H) : 1); /* a small lip waits while you get to your feet */ w.zb += v; w.z0 += v * .85; } // the peak of a wedge runs along with the lip, so the wave keeps its size under you
       minx = Math.min(minx, w.x);
     }
     for (const w of this.list) if (w.x > this.xEnd * 1.58) { this.n++; const lull = this.n % 3 === 0 ? this.spacing * .8 : 0; Object.assign(w, this.make(Math.min(minx - this.spacing, -560) - lull, this.n)); minx = w.x; }
@@ -75,7 +78,7 @@ export class Waves {
     let P = [X, 0, z], TX = [1, 0, 0], TZ = [0, 0, 1], p = 0, inside = Math.abs(xi) < XM, foam = 0, ao = 1, hs = 0, thick = 2;
     if (inside) {
       p = this.phase(w, z); hs = this.hs(w, z); const pz = (this.phase(w, z + e) - this.phase(w, z - e)) / (2 * e), hz = (this.hs(w, z + e) - this.hs(w, z - e)) / (2 * e), xz = -(this.wob(w, z + e) - this.wob(w, z - e)) / (2 * e) / H;
-      const r = table(xi, p, w.hollow); P[0] += H * hs * r[0]; P[1] += H * hs * r[1]; TX = [1 + hs * r[4], hs * r[5], 0];
+      const r = table(xi, p, w.hollow, this.fam); P[0] += H * hs * r[0]; P[1] += H * hs * r[1]; TX = [1 + hs * r[4], hs * r[5], 0];
       TZ[0] = H * (hz * r[0] + hs * (r[6] * pz + r[4] * xz)); TZ[1] = H * (hz * r[1] + hs * (r[7] * pz + r[5] * xz)); ao = r[8]; foam = r[9]; thick = r[3];
     }
     for (const [a, kx, kz, om] of this.chop) { const f = kx * X + kz * z - om * this.t; P[1] += a * Math.sin(f); const d = a * Math.cos(f); TX[1] += d * kx; TZ[1] += d * kz; }
@@ -88,12 +91,24 @@ export class Waves {
     for (let i = 0; i <= n; i++) { const u = i / n * 2 - 1, X = w.x + this.wob(w, z) + (u * .35 + u * u * u * .65) * R * (Math.abs(x - w.x) > 1.3 * w.H ? 3.2 : 1); const q = this.at(X, z, w).P; if (a && (a[0] > x) !== (q[0] > x)) { const yy = a[1] + (q[1] - a[1]) * (x - a[0]) / (q[0] - a[0]); if (yy > y) c = !c; } a = q; }
     return c;
   }
+  // How far a point is from the thrown lip at that z: the slab of water between the outside of the falling sheet and the roof of the tube.
+  // Zero or less means it is in the lip. The wall you ride on is not part of it. Infinity while nothing has been thrown yet.
+  lipGap(x, y, z, w) {
+    const p = this.phase(w, z), hs = this.hs(w, z); if (p < .465 || p > .97 || hs < .3) return Infinity;
+    const wob = this.wob(w, z), H = w.H; let c = false, best = 1e9, a = null, first = null; const n = 24, end = mix(.08, .28, ss(.465, .53, p)); // the roof reaches further back as the sheet goes over
+    const edge = (a, q, solid) => {
+      if ((a[1] > y) !== (q[1] > y) && x < a[0] + (q[0] - a[0]) * (y - a[1]) / (q[1] - a[1])) c = !c; if (!solid) return;
+      const ex = q[0] - a[0], ey = q[1] - a[1], t = clamp(((x - a[0]) * ex + (y - a[1]) * ey) / (ex * ex + ey * ey || 1), 0, 1); best = Math.min(best, Math.hypot(a[0] + ex * t - x, a[1] + ey * t - y));
+    };
+    for (let i = 0; i <= n; i++) { const xi = -.46 + (end + .46) * i / n, X = w.x + wob + xi * H, r = table(xi, p, w.hollow, this.fam), q = [X + H * hs * r[0], H * hs * r[1]]; if (a) edge(a, q, true); else first = q; a = q; }
+    edge(a, first, false); return c ? -best : best;
+  }
 }
 
 const rot = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), x = cross(k, v), d = dot(k, v) * (1 - c); return [v[0] * c + x[0] * s + k[0] * d, v[1] * c + x[1] * s + k[1] * d, v[2] * c + x[2] * s + k[2] * d]; };
 export class Surfer {
   constructor(waves, assist) { this.W = waves; this.assist = [.95, .65, .2][assist]; this.level = assist; this.sit(0, 0); this.best = { barrel: 0, speed: 0 }; }
-  sit(X, z) { this.X = X; this.z = z; this.v = [0, 0, 0]; this.h = [1, 0, 0]; this.state = 'sit'; this.time = 0; this.balance = 1; this.lean = 0; this.prevLean = 0; this.pumpE = 0; this.wave = null; this.s = this.W.at(X, z); this.pos = this.s.P.slice(); this.boost = 0; this.air = 0; this.prevCrouch = 0; this.vr = 0; this.slip = 0; this.accelN = 0; this.barrel = false; this.lipT = 0; this.trim = 0; this.foamT = 0; this.tailWhip = 0; this.sprayPower = 0; this.tailSlide = 0; this.spin = 0; this.moveCd = 0; this.duck = 0; this.duckT = 0; this.duckCd = 0; this.duckDeep = false; this.duckPassed = false; this.passedId = -1; }
+  sit(X, z) { this.X = X; this.z = z; this.v = [0, 0, 0]; this.h = [1, 0, 0]; this.state = 'sit'; this.time = 0; this.balance = 1; this.lean = 0; this.prevLean = 0; this.pumpE = 0; this.wave = null; this.s = this.W.at(X, z); this.pos = this.s.P.slice(); this.boost = 0; this.air = 0; this.prevCrouch = 0; this.vr = 0; this.slip = 0; this.accelN = 0; this.barrel = false; this.tuck = .26; this.gap = Infinity; this.trim = 0; this.foamT = 0; this.tailWhip = 0; this.sprayPower = 0; this.tailSlide = 0; this.spin = 0; this.moveCd = 0; this.duck = 0; this.duckT = 0; this.duckCd = 0; this.duckDeep = false; this.duckPassed = false; this.passedId = -1; }
   set(st) { this.state = st; this.time = 0; }
   // inp: paddle 0..1 (stroke thrust), turn -1..1 (+ = left/CCW, - = right/CW), sit (bool), duck (bool), popup, lean -1..1 (right +), crouch 0..1, stall 0..1
   step(dt, inp) {
@@ -202,7 +217,7 @@ export class Surfer {
       const face = onWave && s.xi > -.25 && s.xi < .58 && s.TX[1] < -.2; this.onFace = face;
       if (face && facingShore && this.effort > .12) { const a = (c - this.v[0]) * (this.level === 2 ? 1.1 : 3.0) * ss(.12, .4, this.effort) * ss(.57, .3, s.xi); this.v[0] += a * dt; if (!this.caught && this.v[0] > c * .55) { this.caught = true; ev.push('caught'); } }
       if (!face && !onWave) this.caught = false;
-      if (inp.popup && !ducking) { if (this.caught || (face && facingShore && this.v[0] > c * .4)) { this.set('ride'); this.wave = w; w.locked = true; this.ride = { t: 0, barrel: 0, top: 0, score: 0, turns: 0, sec: 0, deep: 0, H: w.H, cur: 0, moves: [], didBT: false }; ev.push('ride'); } else ev.push('early'); }
+      if (inp.popup && !ducking) { if (this.caught || (face && facingShore && this.v[0] > c * .4)) { this.set('ride'); this.wave = w; w.locked = true; this.tuck = 1.2; this.ride = { t: 0, barrel: 0, top: 0, score: 0, turns: 0, sec: 0, deep: 0, H: w.H, cur: 0, moves: [], didBT: false }; ev.push('ride'); } else ev.push('early'); }
       if (this.caught && s.p > .5 && s.xi < .16) { ev.push('wipe:Over the falls. Pop up sooner.'); }
       if (this.caught && s.xi < -.5) { this.caught = false; ev.push('missed'); }
       // --- Paddling over a wave vs duck-diving: real risk of getting pitched over the falls or blasted by the lip!
@@ -247,13 +262,22 @@ export class Surfer {
       const want = clamp(vz * (1 - .30 * drive + .12 * brake) + (zeta - zg) * H * follow, W.b.vp * .15, W.b.vp * 1.65);
       w.vp += (mix(W.b.vp, want, this.assist) - w.vp) * Math.min(1, dt * 2.2);
       kf = mix(.030, .024, inp.crouch) + brake * .12 - drive * .010; kl = 1.1;
-      if (auto && inp.hit) w.vp = Math.min(w.vp, W.b.vp * .1); // guided: the curtain hesitates rather than guillotining you
-      if (auto && s.p > .38 && w.hollow > .5 && s.xi < .25) { this.v[0] += (.25 - s.xi) * H * 12 * dt; if (!this.level) this.X += (.25 - s.xi) * H * dt * 3.5; }
+      // Help comes before the lip arrives, never after: it stalls while there is still a little air over your head, and the line stays below
+      // the part of the wall that hangs over. Once it touches you, you are done, whatever the level.
+      let gap = Infinity; for (const b of this.body(inp)) gap = Math.min(gap, W.lipGap(this.pos[0] + b[0], this.pos[1] + b[1], this.pos[2] + b[2], w)); this.gap = gap;
+      // Knees bend into every turn, and a surfer ducks when the roof comes close.
+      const low1 = Math.max(.42 + .50 * Math.abs(this.lean) + .05 * Math.min(4, Math.abs(this.turnRate || 0)), this.barrel ? .62 : 0, 1.5 * ss(1.6, .5, gap), 1.5 * ss(5, 3, H) * ss(.36, .44, s.p), 1.2 * ss(1.3, .5, R.t)); // low over the drop, and lower still in a small tube, where there is no room to stand
+      this.tuck += (clamp(low1, 0, 1.5) - this.tuck) * Math.min(1, dt * 7);
+      if (auto && gap < 1.5) w.vp *= Math.exp(-dt * (this.level ? 3 : 7) * (1.5 - Math.max(gap, 0)));
+      if (auto) w.vp *= Math.exp(-dt * 5 * (this.cut || 0) * ss(6, 3.5, H)); // on a small day a cutback runs out of room in half a second
+      { const slow = ss(6, 3.5, H) * ss(2.2, .8, R.t); if (slow > 0) w.vp = Math.min(w.vp, W.b.vp * (1 - .85 * slow)); } // and a small peel would be past you before you were on your feet
+      const tubed = ss(this.level ? .42 : .36, this.level ? .51 : .47, s.p) * ss(.45, .6, w.hollow), low0 = mix(.25, this.level ? .44 : .50, tubed);
+      if (auto && s.p > .38 && w.hollow > .5 && s.xi < low0) { this.v[0] += (low0 - s.xi) * H * 12 * dt; if (!this.level) this.X += (low0 - s.xi) * H * dt * 3.5; }
       // --- rails. A held lean carves for as long as you hold it; let go and the board settles back onto a trim line
-      let down = -dir * this.lean; const edge = s.p > (auto ? .37 : .44) && w.hollow > .5, near = ss(edge ? .37 : .02, edge ? .20 : -.22, s.xi); if (auto) down = Math.max(down, -1 + 1.9 * near); // guided: never up into the falls
+      let down = -dir * this.lean; const edge = s.p > (auto ? .37 : .44) && w.hollow > .5, near = ss(edge ? mix(.37, .64, tubed) : .02, edge ? mix(.20, .46, tubed) : -.22, s.xi); if (auto) down = Math.max(down, -1 + 1.9 * near, mix(-1, this.level ? .1 : .5, ss(2.6, .9, gap))); // guided: never up into the falls
       const W1 = ss(.06, .55, Math.abs(down)), tz = nrm(s.TZ), q = Math.max(3, -dot(tx, [u[0] - c, u[1], 0]));
       const low = mix(.12, .06, ss(.7, 1, w.hollow)) * ss(9, 17, H) * (1 - ss(0, .5, down)); // on a giant you ride near the bottom, with the whole wall standing over you. A turn down the face starts from higher up, or it runs out onto the flat. Slabs are steep so low down that half of this is the limit
-      const xt = clamp(mix(mix(.40 + low, Math.max(.58, .40 + low), ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, brake * .3) + down * .46 + drive * .10, edge ? .20 : -.12, .98);
+      const xt = clamp(mix(mix(.40 + low, Math.max(.58, .40 + low), ss(.42, .56, s.p) * ss(.4, .7, w.hollow)), .62, brake * .3) + down * .46 + drive * .10, edge ? auto ? mix(.20, this.level ? .47 : .53, tubed) : .20 : -.12, .98);
       const cx = q + clamp((xt - s.xi) * H * 1.9, -13, 12), cz = dir * mix(Math.max(W.b.vp * 1.05, vz * .9), Math.max(vz, W.b.vp * .4), brake);
       const trimH = nrm([tx[0] * cx + tz[0] * cz, tx[1] * cx + tz[1] * cz, tx[2] * cx + tz[2] * cz]), line = [tz[0] * dir, tz[1] * dir, tz[2] * dir];
       // lean picks an angle on the wave: down points you at the beach, up points you at the lip. Keep the down lean on where the shoulder is open
@@ -308,8 +332,9 @@ export class Surfer {
       const hard = Math.max(0, Math.abs(this.accelN) - 26) * (1 - .7 * inp.crouch); const drain = (foam ? .75 - .3 * inp.crouch : 0) + hard * .02 + Math.max(0, Math.abs(vl) - 6.8) * .09;
       this.balance = clamp(this.balance + dt * (.35 - drain * [.7, 1, 1.5][this.level]), 0, 1);
       if (this.balance <= 0) ev.push(foam ? 'wipe:The foam ball got you.' : 'wipe:Lost your balance.');
-      if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .10 && !this.level) this.X += (.18 - s.xi) * H * dt * 10; else if (s.p > .5 && s.p < .8 && w.hollow > .5 && s.xi < .07) ev.push('wipe:Sucked up and over the falls.');
-      if (R.t > 1) { this.lipT = inp.hit ? this.lipT + dt : 0; if (this.lipT > [.45, .22, .12][this.level]) ev.push(s.p > .45 ? 'wipe:Lip to the head. Stay low in there.' : 'wipe:Caught an edge.'); }
+      // Nobody rides on the lip, on the roof of the tube, or under the falls.
+      if (s.p > .5 && s.p < .8 && w.hollow > .5 && (s.xi < .07 || N[1] < -.25)) ev.push('wipe:Sucked up and over the falls.');
+      else if (R.t > .7 && gap < .10) ev.push(s.p > .79 ? 'wipe:The foam came down on you.' : 'wipe:Hit by the lip.');
       if (s.xi < -.75 || (R.t > 3 && (zeta > 6 || s.hs * w.H < 1.2)) || (R.t > 5 && s.p < .11) || (R.t > 5 && w.fade < .72)) ev.push('done'); if (this.z * dir > w.zEnd + 45) ev.push('done');
     }
     if (st !== 'sit') { // fins and rails: slippery lengthwise, locked sideways; duck-diving skips face gravity so you punch through
@@ -321,7 +346,11 @@ export class Surfer {
     return ev;
   }
   yawErr(h) { return Math.atan2(-h[2], h[0]); }
-  lastP(o, s, i) { return s.P[i]; }
+  // Head and hips above the board, from the crouch and the lean. The game passes in where the head really is.
+  body(inp) {
+    if (inp.head) return [inp.head, inp.head.map(v => v * .55)];
+    const n = this.N || [0, 1, 0], a = nrm([n[0] * .30, .70 + n[1] * .30, n[2] * .30]), h = 1.58 - .42 * Math.max(inp.crouch, this.tuck); return [a.map(v => v * h), a.map(v => v * h * .55)];
+  }
   surfVel(w, s) { // velocity of the surface pattern at a fixed label, by finite difference in time
     const W = this.W, d = .004, sv = [w.x, w.zb, W.t]; w.x += W.c * d; if (w.locked) w.zb += w.dir * w.vp * d; W.t += d; const S = w.S; w.S = .42 + .58 * ss(-165, -24, w.x); const b = W.at(this.X, this.z, w).P; w.S = S; [w.x, w.zb, W.t] = sv; const a = s.P; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d];
   }
